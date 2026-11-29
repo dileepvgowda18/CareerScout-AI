@@ -308,7 +308,7 @@ The status below describes the current implementation, not a guarantee of accura
 | Backend tests | Python `unittest` | Authentication and job-discovery API/provider tests. |
 | Frontend tests | Node.js built-in test runner | Utility and classification tests. |
 
-## 4. System Architecture
+## 4. System Architecture 
 
 The React client communicates directly with Firebase for user authentication and user-scoped Firestore and Storage operations. Firebase AI Logic requests also originate in the client.
 
