@@ -1,7 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import {
   EmailAuthProvider,
+  reload,
   reauthenticateWithCredential,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   updatePassword,
   updateProfile,
 } from 'firebase/auth';
@@ -38,20 +41,127 @@ function getPasswordError(error) {
   }
 }
 
+function getAccountActionError(error) {
+  switch (error?.code) {
+    case 'auth/network-request-failed':
+      return 'A network error interrupted the request. Check your connection and try again.';
+    case 'auth/too-many-requests':
+      return 'Too many attempts were made. Wait a while and try again.';
+    case 'auth/unauthorized-domain':
+      return 'This website is not authorized for Firebase sign-in. Add its hostname in Firebase Authentication settings.';
+    case 'auth/operation-not-allowed':
+      return 'This email action is not enabled for the Firebase project.';
+    case 'auth/user-disabled':
+      return 'This account is disabled. Contact the project administrator.';
+    case 'auth/invalid-email':
+      return 'The email action could not be completed. Check your account email and try again.';
+    default:
+      return 'The request could not be completed. Please try again.';
+  }
+}
+
+function getResetPasswordSuccessMessage(email) {
+  return `If an account can receive password reset email at ${email}, instructions will arrive shortly. Check your inbox and spam folder.`;
+}
+
 function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange, onLogout, logoutPending }) {
   const [usernameDraft, setUsernameDraft] = useState(username || '');
   const [usernamePending, setUsernamePending] = useState(false);
   const [usernameFeedback, setUsernameFeedback] = useState({ type: '', message: '' });
+  const [emailVerified, setEmailVerified] = useState(Boolean(user?.emailVerified));
+  const [verificationPending, setVerificationPending] = useState('');
+  const [verificationFeedback, setVerificationFeedback] = useState({ type: '', message: '' });
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordPending, setPasswordPending] = useState(false);
   const [passwordFeedback, setPasswordFeedback] = useState({ type: '', message: '' });
+  const [resetPending, setResetPending] = useState(false);
+  const [resetFeedback, setResetFeedback] = useState({ type: '', message: '' });
 
   useEffect(() => {
     setUsernameDraft(username || '');
     setUsernameFeedback({ type: '', message: '' });
   }, [user?.uid, username]);
+
+  useEffect(() => {
+    setEmailVerified(Boolean(user?.emailVerified));
+    setVerificationFeedback({ type: '', message: '' });
+    setResetFeedback({ type: '', message: '' });
+  }, [user?.uid, user?.emailVerified]);
+
+  function getCurrentAccount() {
+    const currentUser = auth?.currentUser;
+    if (!currentUser || currentUser.uid !== user?.uid) return null;
+    return currentUser;
+  }
+
+  async function sendPasswordReset() {
+    setResetFeedback({ type: '', message: '' });
+    const currentUser = getCurrentAccount();
+    if (!currentUser || !currentUser.email || !hasPasswordProvider(currentUser)) {
+      setResetFeedback({ type: 'error', message: 'A linked email/password account could not be verified. Sign in again and retry.' });
+      return;
+    }
+
+    setResetPending(true);
+    try {
+      await sendPasswordResetEmail(auth, currentUser.email);
+      setResetFeedback({ type: 'success', message: getResetPasswordSuccessMessage(currentUser.email) });
+    } catch (error) {
+      if (error?.code === 'auth/user-not-found') {
+        setResetFeedback({ type: 'success', message: getResetPasswordSuccessMessage(currentUser.email) });
+      } else {
+        setResetFeedback({ type: 'error', message: getAccountActionError(error) });
+      }
+    } finally {
+      setResetPending(false);
+    }
+  }
+
+  async function resendVerificationEmail() {
+    setVerificationFeedback({ type: '', message: '' });
+    const currentUser = getCurrentAccount();
+    if (!currentUser) {
+      setVerificationFeedback({ type: 'error', message: 'Your signed-in account could not be verified. Sign in again, then retry.' });
+      return;
+    }
+
+    setVerificationPending('resend');
+    try {
+      await sendEmailVerification(currentUser);
+      setVerificationFeedback({ type: 'success', message: `A verification email was sent to ${currentUser.email || 'your account email'}. Check your inbox and spam folder.` });
+    } catch (error) {
+      setVerificationFeedback({ type: 'error', message: getAccountActionError(error) });
+    } finally {
+      setVerificationPending('');
+    }
+  }
+
+  async function checkVerificationStatus() {
+    setVerificationFeedback({ type: '', message: '' });
+    const currentUser = getCurrentAccount();
+    if (!currentUser) {
+      setVerificationFeedback({ type: 'error', message: 'Your signed-in account could not be verified. Sign in again, then retry.' });
+      return;
+    }
+
+    setVerificationPending('check');
+    try {
+      await reload(currentUser);
+      setEmailVerified(currentUser.emailVerified);
+      setVerificationFeedback({
+        type: 'success',
+        message: currentUser.emailVerified
+          ? 'Your email address is verified.'
+          : 'Your email address is not verified yet. Open the link in your email, then check again.',
+      });
+    } catch (error) {
+      setVerificationFeedback({ type: 'error', message: getAccountActionError(error) });
+    } finally {
+      setVerificationPending('');
+    }
+  }
 
   async function saveUsername(event) {
     event.preventDefault();
@@ -171,8 +281,23 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
         <dl className="settings-account-details">
           <div><dt>Account email</dt><dd>{user?.email || 'Unavailable'}</dd></div>
           <div><dt>Sign-in provider</dt><dd>{getProviderName(user)}</dd></div>
-          <div><dt>Email verification</dt><dd>{user?.emailVerified ? 'Verified' : 'Not verified'}</dd></div>
+          <div><dt>Email verification</dt><dd>{emailVerified ? 'Verified' : 'Not verified'}</dd></div>
         </dl>
+        {!emailVerified && (
+          <div className="verification-actions">
+            <button className="button button-secondary" type="button" onClick={resendVerificationEmail} disabled={verificationPending !== ''}>
+              {verificationPending === 'resend' ? 'Sending...' : 'Resend verification email'}
+            </button>
+            <button className="verification-check" type="button" onClick={checkVerificationStatus} disabled={verificationPending !== ''}>
+              {verificationPending === 'check' ? 'Checking...' : 'Check verification status'}
+            </button>
+          </div>
+        )}
+        {verificationFeedback.message && (
+          <p className={`settings-feedback settings-feedback--${verificationFeedback.type}`} role={verificationFeedback.type === 'error' ? 'alert' : 'status'}>
+            {verificationFeedback.message}
+          </p>
+        )}
       </section>
 
       <section className="settings-section" aria-labelledby="settings-username-title">
@@ -215,6 +340,14 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
               <span>Current password</span>
               <input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
             </label>
+            <button className="verification-check" type="button" onClick={sendPasswordReset} disabled={resetPending}>
+              {resetPending ? 'Sending reset email...' : 'Forgot password?'}
+            </button>
+            {resetFeedback.message && (
+              <p className={`settings-feedback settings-feedback--${resetFeedback.type}`} role={resetFeedback.type === 'error' ? 'alert' : 'status'}>
+                {resetFeedback.message}
+              </p>
+            )}
             <label className="form-field" htmlFor="new-password">
               <span>New password</span>
               <input id="new-password" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
@@ -229,7 +362,7 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
             </button>
           </form>
         ) : (
-          <p className="settings-provider-note">This account uses Google sign-in and has no linked password to change here.</p>
+          <p className="settings-provider-note">This account has no linked email/password sign-in method. Use your sign-in provider to manage your password.</p>
         )}
       </section>
 
