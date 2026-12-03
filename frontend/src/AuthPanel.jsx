@@ -4,6 +4,7 @@ import {
   GoogleAuthProvider,
   reload,
   sendEmailVerification,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signInWithPopup,
 } from 'firebase/auth';
@@ -47,12 +48,32 @@ function getAuthErrorMessage(error) {
   }
 }
 
+function getPasswordResetErrorMessage(error) {
+  switch (error?.code) {
+    case 'auth/invalid-email':
+      return 'Enter a valid email address.';
+    case 'auth/user-not-found':
+      return 'No account was found for this email. Check the address or create an account.';
+    case 'auth/network-request-failed':
+      return 'A network error interrupted the request. Check your connection and try again.';
+    case 'auth/too-many-requests':
+      return 'Too many reset attempts were made. Wait a little while and try again.';
+    case 'auth/operation-not-allowed':
+      return 'Password reset is not enabled for this Firebase project.';
+    case 'auth/unauthorized-domain':
+      return 'This website is not authorized for Firebase sign-in. Add its hostname in Firebase Authentication settings.';
+    default:
+      return 'The password reset email could not be sent. Please try again.';
+  }
+}
+
 function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange }) {
   const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [pendingAction, setPendingAction] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
+  const [resetMessage, setResetMessage] = useState('');
   const [verificationUser, setVerificationUser] = useState(() => (
     auth?.currentUser && isEmailPasswordUser(auth.currentUser) && !auth.currentUser.emailVerified
       ? auth.currentUser
@@ -72,24 +93,21 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
     }
   }, [user]);
 
-  function validateCredentials() {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
-      setErrorMessage('Enter a valid email address.');
-      return false;
-    }
-    if (mode === 'register' && password.length < 8) {
-      setErrorMessage('Choose a password with at least 8 characters.');
-      return false;
-    }
-    return true;
-  }
-
   async function handleSubmit(event) {
     event.preventDefault();
     setErrorMessage('');
     setVerificationMessage('');
+    setResetMessage('');
 
-    if (!validateCredentials()) return;
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      setErrorMessage('Enter a valid email address.');
+      return;
+    }
+
+    if (mode === 'register' && password.length < 8) {
+      setErrorMessage('Choose a password with at least 8 characters.');
+      return;
+    }
 
     if (!auth) {
       setErrorMessage('Firebase is not configured. Add your Firebase web app settings and restart the frontend.');
@@ -98,7 +116,10 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
 
     setPendingAction(mode);
     try {
-      if (mode === 'register') {
+      if (mode === 'forgot') {
+        await sendPasswordResetEmail(auth, email.trim());
+        setResetMessage(`If a password-based account exists for ${email.trim()}, password reset instructions will arrive by email. Check your inbox and spam folder.`);
+      } else if (mode === 'register') {
         const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
         setVerificationUser(result.user);
         onAuthenticated(result.user);
@@ -120,10 +141,18 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
         onAuthenticated(result.user);
       }
     } catch (error) {
-      setErrorMessage(getAuthErrorMessage(error));
+      setErrorMessage(mode === 'forgot' ? getPasswordResetErrorMessage(error) : getAuthErrorMessage(error));
     } finally {
       setPendingAction('');
     }
+  }
+
+  function showLogin() {
+    setMode('login');
+    onModeChange?.('login');
+    setErrorMessage('');
+    setVerificationMessage('');
+    setResetMessage('');
   }
 
   async function handleResendVerification() {
@@ -182,10 +211,12 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
   }
 
   const isPending = pendingAction !== '';
-  const visibleVerificationMessage = verificationMessage || (
-    verificationUser && !verificationUser.emailVerified
-      ? `Verify ${verificationUser.email} before choosing your username and entering CareerScout. You can resend the verification email below.`
-      : ''
+  const visibleVerificationMessage = mode !== 'forgot' && (
+    verificationMessage || (
+      verificationUser && !verificationUser.emailVerified
+        ? `Verify ${verificationUser.email} before choosing your username and entering CareerScout. You can resend the verification email below.`
+        : ''
+    )
   );
 
   return (
@@ -193,8 +224,14 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
       <div className="auth-panel">
         <div className="auth-heading">
           <p className="eyebrow"><span className="eyebrow-dot" /> Your CareerScout account</p>
-          <h1 id="auth-title">{mode === 'register' ? 'Create your account.' : 'Welcome back.'}</h1>
-          <p>{mode === 'register' ? 'Start building a clearer picture of your next step.' : 'Sign in to continue to CareerScout.'}</p>
+          <h1 id="auth-title">{mode === 'register' ? 'Create your account.' : mode === 'forgot' ? 'Reset your password.' : 'Welcome back.'}</h1>
+          <p>
+            {mode === 'register'
+              ? 'Start building a clearer picture of your next step.'
+              : mode === 'forgot'
+                ? 'Enter the email address linked to your CareerScout account.'
+                : 'Sign in to continue to CareerScout.'}
+          </p>
         </div>
 
         <form className="auth-form" onSubmit={handleSubmit}>
@@ -205,27 +242,50 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
               name="email"
               autoComplete="email"
               value={email}
-              onChange={(event) => setEmail(event.target.value)}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                setErrorMessage('');
+                setResetMessage('');
+              }}
               required
             />
           </label>
-          <label className="form-field">
-            <span>Password</span>
-            <input
-              type="password"
-              name="password"
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              value={password}
-              minLength={mode === 'register' ? 8 : undefined}
-              onChange={(event) => setPassword(event.target.value)}
-              required
-            />
-          </label>
+          {mode !== 'forgot' && (
+            <label className="form-field">
+              <span>Password</span>
+              <input
+                type="password"
+                name="password"
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
+                value={password}
+                minLength={mode === 'register' ? 8 : undefined}
+                onChange={(event) => setPassword(event.target.value)}
+                required
+              />
+            </label>
+          )}
+
+          {mode === 'login' && (
+            <button
+              className="verification-check"
+              type="button"
+              onClick={() => {
+                setMode('forgot');
+                setErrorMessage('');
+                setVerificationMessage('');
+                setResetMessage('');
+              }}
+              disabled={isPending}
+            >
+              Forgot Password?
+            </button>
+          )}
 
           {visibleVerificationMessage && <p className="auth-success" role="status">{visibleVerificationMessage}</p>}
+          {resetMessage && <p className="auth-success" role="status">{resetMessage}</p>}
           {errorMessage && <p className="auth-error" role="alert">{errorMessage}</p>}
 
-          {verificationUser && !verificationUser.emailVerified && (
+          {mode !== 'forgot' && verificationUser && !verificationUser.emailVerified && (
             <div className="verification-actions">
               <button className="button button-secondary" type="button" onClick={handleResendVerification} disabled={isPending}>
                 {pendingAction === 'resend' ? 'Sending...' : 'Resend verification email'}
@@ -241,31 +301,45 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
               ? 'Creating account...'
               : pendingAction === 'login'
                 ? 'Signing in...'
-                : mode === 'register' ? 'Create Account' : 'Sign In'}
+                : pendingAction === 'forgot'
+                  ? 'Sending reset email...'
+                  : mode === 'register' ? 'Create Account' : mode === 'forgot' ? 'Send reset email' : 'Sign In'}
           </button>
         </form>
 
-        <div className="auth-divider"><span>or</span></div>
-        <button className="google-signin" type="button" onClick={handleGoogleSignIn} disabled={isPending}>
-          <span className="google-mark" aria-hidden="true">G</span>
-          {pendingAction === 'google' ? 'Connecting to Google...' : 'Continue with Google'}
-        </button>
+        {mode !== 'forgot' && (
+          <>
+            <div className="auth-divider"><span>or</span></div>
+            <button className="google-signin" type="button" onClick={handleGoogleSignIn} disabled={isPending}>
+              <span className="google-mark" aria-hidden="true">G</span>
+              {pendingAction === 'google' ? 'Connecting to Google...' : 'Continue with Google'}
+            </button>
+          </>
+        )}
 
-        <p className="auth-switch">
-          {mode === 'register' ? 'Already have an account?' : 'New to CareerScout?'}{' '}
-          <button
-            type="button"
-            onClick={() => {
-              const nextMode = mode === 'register' ? 'login' : 'register';
-              setMode(nextMode);
-              onModeChange?.(nextMode);
-              setErrorMessage('');
-            }}
-            disabled={isPending}
-          >
-            {mode === 'register' ? 'Sign in' : 'Create an account'}
-          </button>
-        </p>
+        {mode === 'forgot' ? (
+          <p className="auth-switch">
+            Remember your password?{' '}
+            <button type="button" onClick={showLogin} disabled={isPending}>Back to sign in</button>
+          </p>
+        ) : (
+          <p className="auth-switch">
+            {mode === 'register' ? 'Already have an account?' : 'New to CareerScout?'}{' '}
+            <button
+              type="button"
+              onClick={() => {
+                const nextMode = mode === 'register' ? 'login' : 'register';
+                setMode(nextMode);
+                onModeChange?.(nextMode);
+                setErrorMessage('');
+                setResetMessage('');
+              }}
+              disabled={isPending}
+            >
+              {mode === 'register' ? 'Sign in' : 'Create an account'}
+            </button>
+          </p>
+        )}
       </div>
     </section>
   );
