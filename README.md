@@ -37,7 +37,7 @@ CareerScout AI is a React and FastAPI application for student career planning, j
 
 ### 1.1 Introduction
 
-CareerScout AI combines profile-based career recommendations with external job search, job-description analysis, learning resources, and application tracking.
+CareerScout AI combines profile-based career recommendations with external job search, job-description analysis, learning resources, and application tracking. Users can search YouTube learning videos and play them directly on the current page in a responsive modal using YouTube’s official embedded player; the modal shows the video title, stops playback when closed, and offers a link to YouTube when a video cannot be embedded.
 
 ### 1.2 Problem Statement
 
@@ -247,6 +247,7 @@ The status below describes the current implementation, not a guarantee of accura
 
 - Curated resources are selected from a local resource catalogue.
 - YouTube search is proxied through FastAPI and requires an authenticated, verified account.
+- Selecting a YouTube result opens its official embedded player in a responsive in-page modal with the video title and a close button. Closing the modal stops playback; videos that cannot be embedded can still be opened on YouTube.
 - Language options: English, Kannada, Hindi, Telugu, Tamil, Malayalam, Marathi, and Bengali.
 - Career skill completion is saved in Firestore.
 
@@ -254,7 +255,7 @@ The status below describes the current implementation, not a guarantee of accura
 
 1. Select a saved career path and learning languages, or open a focused skill.
 2. Load curated resources and YouTube results.
-3. Open a resource or update persisted skill completion.
+3. Play a selected YouTube result in the page modal, open it on YouTube if embedding is unavailable, or update persisted skill completion.
 
 ### 2.10 Preparation Roadmap
 
@@ -781,14 +782,16 @@ Set-Location .\CareerScout-AI
 
 ### 11.5 Backend Environment Setup
 
-From the repository root, create a Python virtual environment and install backend dependencies:
+In Windows CMD, replace `PROJECT_PATH` with the full path to your cloned repository. Create a Python virtual environment and install the backend dependencies:
 
-```powershell
-Set-Location .\backend
+```cmd
+cd /d "PROJECT_PATH\backend"
 py -m venv .venv
-.\.venv\Scripts\Activate.ps1
+.venv\Scripts\activate
 python -m pip install -r requirements.txt
 ```
+
+The virtual environment is specific to this computer and should not be copied to another laptop. Recreate it there with the same commands; `requirements.txt` installs the backend dependencies.
 
 Create `backend\.env` (ignored by Git) or set environment variables in the backend process:
 
@@ -811,15 +814,15 @@ Alternatively, set `GOOGLE_APPLICATION_CREDENTIALS` to a service-account JSON fi
 
 ### 11.6 Frontend Environment Setup
 
-From the repository root:
+In Windows CMD, replace `PROJECT_PATH` with the full path to your cloned repository:
 
-```powershell
-Set-Location .\frontend
+```cmd
+cd /d "PROJECT_PATH\frontend"
 npm ci
-if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
+if not exist .env.local copy .env.example .env.local
 ```
 
-Edit `frontend\.env.local` with the Firebase Web app values and App Check site key. Restart Vite after changing environment values.
+Edit `frontend\.env.local` with your Firebase Web app values and App Check site key. Configure `.env` files locally; do not commit them or any secrets to GitHub. Restart Vite after changing environment values.
 
 For production, set the frontend variables in the build environment before running `npm run build` from `frontend`. Production builds require all six Firebase Web app values, `VITE_FIREBASE_APP_CHECK_SITE_KEY`, and an explicit HTTPS `VITE_API_BASE_URL` pointing to the deployed API. A production build fails rather than falling back to localhost when any required value is missing or invalid. Do not set `VITE_FIREBASE_APP_CHECK_DEBUG=true` in production.
 
@@ -923,16 +926,25 @@ Provider concurrency and company-board single-flight coordination use the same R
 
 ## 13. Running the Application
 
+Run the backend and frontend in separate CMD terminals and leave both running while using the app. In the commands below, replace `PROJECT_PATH` with the full path to your cloned repository. Press `Ctrl+C` in each terminal to stop its server.
+
 ### 13.1 Start the Backend
 
-In a PowerShell terminal, from the repository root:
+In the backend terminal, activate the virtual environment, set the local development variables, and start FastAPI:
+
+```cmd
+cd /d "PROJECT_PATH\backend"
+.venv\Scripts\activate
+set CAREERSCOUT_ENV=development
+set RATE_LIMIT_STORAGE=memory
+python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
+```
+
+For PowerShell, activate the environment with `.\.venv\Scripts\Activate.ps1`, then use these variable assignments before running the same Uvicorn command:
 
 ```powershell
-Set-Location .\backend
-.\.venv\Scripts\Activate.ps1
 $env:CAREERSCOUT_ENV = "development"
 $env:RATE_LIMIT_STORAGE = "memory"
-python -m uvicorn main:app --reload --host 127.0.0.1 --port 8000
 ```
 
 These settings select development mode with process-local, memory-based rate limiting. Memory storage is intended for local development and tests only; its limits and provider coordination are not shared across backend processes, so do not use it in production. Production must use `CAREERSCOUT_ENV=production`, `RATE_LIMIT_STORAGE=redis`, and a reachable `REDIS_URL`. A `REDIS_URL` is required whenever `RATE_LIMIT_STORAGE=redis`; production also uses Redis for shared provider concurrency and company-board request coordination. See [Section 12.2](#122-backend-variables) for configuration details.
@@ -941,16 +953,16 @@ The backend listens at `http://127.0.0.1:8000`. Health check: `http://127.0.0.1:
 
 ### 13.2 Start the Frontend
 
-In a second PowerShell terminal, from the repository root:
+In a separate CMD terminal:
 
-```powershell
-Set-Location .\frontend
+```cmd
+cd /d "PROJECT_PATH\frontend"
 npm run dev
 ```
 
-Open the URL printed by Vite (normally `http://localhost:5173`). Create a production build with:
+Open the URL printed by Vite (normally `http://localhost:5173`). Keep this terminal open while using the app; press `Ctrl+C` here to stop the frontend server. Create a production build with:
 
-```powershell
+```cmd
 npm run build
 ```
 
@@ -998,15 +1010,16 @@ The response contains up to 10 `videos` and an optional `nextPageToken`. `YOUTUB
 
 ## 15. Testing and Validation
 
-Run frontend tests and build from `frontend`:
+Run the existing frontend unit tests and production build from a CMD terminal:
 
-```powershell
-Set-Location .\frontend
+```cmd
+cd /d "PROJECT_PATH\frontend"
 npm test
-npm run test:e2e
 npm run build
 npm run check:bundle
 ```
+
+`npm test` runs the frontend tests using the `test` script in `package.json`. `npm run build` runs the production build and its automatic postbuild bundle-size check; `npm run check:bundle` reruns that check against the build. Production builds require the frontend production configuration described in Sections 11.6 and 12.1. The optional browser end-to-end suite is available as `npm run test:e2e` and requires the Firebase emulators and Playwright Chromium described below.
 
 ### Browser E2E tests
 

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   collection,
   deleteDoc,
@@ -109,7 +110,7 @@ function formatSavedDate(timestamp) {
   return timestamp.toDate().toLocaleString();
 }
 
-function SkillLanguageResults({ skill, languages, resourcesBySkill, loadResources }) {
+function SkillLanguageResults({ skill, languages, resourcesBySkill, loadResources, onSelectVideo }) {
   return (
     <div className="skill-language-results">
       {languages.map((languageCode) => {
@@ -147,7 +148,12 @@ function SkillLanguageResults({ skill, languages, resourcesBySkill, loadResource
                   <ul className="youtube-resource-grid">
                     {resourceState.videos.map((video) => (
                       <li className="youtube-video-card" key={video.videoId}>
-                        <a className="youtube-video-link" href={video.videoUrl} target="_blank" rel="noreferrer" aria-label={`Watch ${video.title} on YouTube`}>
+                        <button
+                          className="youtube-video-link"
+                          type="button"
+                          aria-label={`Play ${video.title}`}
+                          onClick={(event) => onSelectVideo(video, event.currentTarget)}
+                        >
                           <span className="youtube-video-thumbnail">
                             {video.thumbnailUrl
                               ? <img src={video.thumbnailUrl} alt="" loading="lazy" />
@@ -157,9 +163,9 @@ function SkillLanguageResults({ skill, languages, resourcesBySkill, loadResource
                           <span className="youtube-video-copy">
                             <strong>{video.title}</strong>
                             <small>{video.channelName}</small>
-                            <span className="youtube-watch-action">Watch Video <span aria-hidden="true">↗</span></span>
+                            <span className="youtube-watch-action">Play Video <span aria-hidden="true">▶</span></span>
                           </span>
-                        </a>
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -234,9 +240,12 @@ function SkillGapLearning({ user, onRequestSignIn, focusSkill = '', focusCareerP
   const [selectedLanguages, setSelectedLanguages] = useState([]);
   const [submittedLanguages, setSubmittedLanguages] = useState(null);
   const [languageError, setLanguageError] = useState('');
+  const [selectedVideo, setSelectedVideo] = useState(null);
   const searchGeneration = useRef(0);
   const inFlightRequests = useRef(new Map());
   const isMounted = useRef(false);
+  const videoModalCloseButton = useRef(null);
+  const videoModalTrigger = useRef(null);
 
   function cancelResourceRequests() {
     for (const { controller } of inFlightRequests.current.values()) controller.abort();
@@ -251,6 +260,30 @@ function SkillGapLearning({ user, onRequestSignIn, focusSkill = '', focusCareerP
       cancelResourceRequests();
     };
   }, []);
+
+  useEffect(() => {
+    if (!selectedVideo) return undefined;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    videoModalCloseButton.current?.focus();
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') setSelectedVideo(null);
+    };
+    document.addEventListener('keydown', handleKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow;
+      document.removeEventListener('keydown', handleKeyDown);
+      videoModalTrigger.current?.focus();
+      videoModalTrigger.current = null;
+    };
+  }, [selectedVideo]);
+
+  function openVideoModal(video, trigger) {
+    videoModalTrigger.current = trigger;
+    setSelectedVideo(video);
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -708,6 +741,7 @@ function SkillGapLearning({ user, onRequestSignIn, focusSkill = '', focusCareerP
           languages={submittedLanguages}
           resourcesBySkill={visibleResourcesBySkill}
           loadResources={loadResources}
+          onSelectVideo={openVideoModal}
         />
       </article>
     );
@@ -778,6 +812,7 @@ function SkillGapLearning({ user, onRequestSignIn, focusSkill = '', focusCareerP
                 languages={submittedLanguages}
                 resourcesBySkill={visibleResourcesBySkill}
                 loadResources={loadResources}
+                onSelectVideo={openVideoModal}
               />
             </article>
           </>
@@ -986,6 +1021,48 @@ function SkillGapLearning({ user, onRequestSignIn, focusSkill = '', focusCareerP
             );
           })()}
         </>
+      )}
+      {selectedVideo && createPortal(
+        <div
+          className="youtube-video-modal-backdrop"
+          onClick={() => setSelectedVideo(null)}
+        >
+          <div
+            className="youtube-video-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="youtube-video-modal-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="youtube-video-modal-header">
+              <h2 id="youtube-video-modal-title">{selectedVideo.title}</h2>
+              <button
+                className="youtube-video-modal-close"
+                type="button"
+                aria-label="Close video player"
+                onClick={() => setSelectedVideo(null)}
+                ref={videoModalCloseButton}
+              >
+                <span aria-hidden="true">&times;</span>
+              </button>
+            </header>
+            <div className="youtube-video-modal-player">
+              <iframe
+                src={`https://www.youtube.com/embed/${encodeURIComponent(selectedVideo.videoId)}?autoplay=1`}
+                title={selectedVideo.title}
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                allowFullScreen
+              />
+            </div>
+            <footer className="youtube-video-modal-footer">
+              <p>If this video can’t be played here, watch it on YouTube.</p>
+              <a href={selectedVideo.videoUrl} target="_blank" rel="noreferrer">
+                Open on YouTube <span aria-hidden="true">↗</span>
+              </a>
+            </footer>
+          </div>
+        </div>,
+        document.body,
       )}
     </section>
   );

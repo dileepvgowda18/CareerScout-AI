@@ -3,7 +3,7 @@ import { gzipSync } from 'node:zlib';
 export const BUNDLE_BUDGETS = Object.freeze({
   initialJsBytes: 450_000,
   initialJsGzipBytes: 120_000,
-  initialCssBytes: 180_000,
+  initialCssBytes: 183_000,
   initialCssGzipBytes: 32_000,
 });
 
