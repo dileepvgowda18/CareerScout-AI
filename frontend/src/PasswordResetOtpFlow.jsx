@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   completePasswordReset,
   isValidResetPassword,
@@ -9,7 +9,13 @@ import {
 } from './authApi.js';
 import { getApiRequestErrorMessage } from './apiRequest.js';
 
+const OtpCodeInput = lazy(() => import('./OtpCodeInput.jsx'));
+
 const GENERIC_RESET_MESSAGE = 'If an account exists for that email, a reset code may be sent. Check your inbox and spam folder.';
+
+function emptyOtpCode() {
+  return Array.from({ length: 6 }, () => '');
+}
 
 function getResetErrorMessage(error, action) {
   if (error instanceof PasswordResetOtpApiError) {
@@ -47,11 +53,12 @@ function PasswordResetOtpFlow({
 }) {
   const [step, setStep] = useState('email');
   const [email, setEmail] = useState(initialEmail);
-  const [code, setCode] = useState('');
+  const [code, setCode] = useState(emptyOtpCode);
   const [resetGrant, setResetGrant] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [sendCooldown, setSendCooldown] = useState(0);
+  const [sendCooldownTotal, setSendCooldownTotal] = useState(0);
   const [verifyCooldown, setVerifyCooldown] = useState(0);
   const [pendingAction, setPendingAction] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -67,11 +74,12 @@ function PasswordResetOtpFlow({
   }, [sendCooldown, verifyCooldown]);
 
   function clearSensitiveState() {
-    setCode('');
+    setCode(emptyOtpCode());
     setResetGrant('');
     setNewPassword('');
     setConfirmPassword('');
     setSendCooldown(0);
+    setSendCooldownTotal(0);
     setVerifyCooldown(0);
   }
 
@@ -83,6 +91,12 @@ function PasswordResetOtpFlow({
     onExit?.();
   }
 
+  function startSendCooldown(seconds) {
+    const duration = Math.max(0, Math.ceil(seconds));
+    setSendCooldown(duration);
+    setSendCooldownTotal(duration);
+  }
+
   async function handleSend(event) {
     event.preventDefault();
     setErrorMessage('');
@@ -92,15 +106,15 @@ function PasswordResetOtpFlow({
       const normalizedEmail = email.trim();
       await sendPasswordResetOtp(normalizedEmail);
       setEmail(normalizedEmail);
-      setCode('');
+      setCode(emptyOtpCode());
       setResetGrant('');
       setStep('code');
-      setSendCooldown(60);
+      startSendCooldown(60);
       setStatusMessage(GENERIC_RESET_MESSAGE);
     } catch (error) {
       setErrorMessage(getResetErrorMessage(error, 'send'));
       if (error instanceof PasswordResetOtpApiError && error.status === 429) {
-        setSendCooldown(error.retryAfterSeconds ?? 60);
+        startSendCooldown(error.retryAfterSeconds ?? 60);
       }
     } finally {
       setPendingAction('');
@@ -114,12 +128,12 @@ function PasswordResetOtpFlow({
     setPendingAction('resend');
     try {
       await resendPasswordResetOtp(email);
-      setSendCooldown(60);
+      startSendCooldown(60);
       setStatusMessage(GENERIC_RESET_MESSAGE);
     } catch (error) {
       setErrorMessage(getResetErrorMessage(error, 'resend'));
       if (error instanceof PasswordResetOtpApiError && error.status === 429) {
-        setSendCooldown(error.retryAfterSeconds ?? 60);
+        startSendCooldown(error.retryAfterSeconds ?? 60);
       }
     } finally {
       setPendingAction('');
@@ -130,7 +144,8 @@ function PasswordResetOtpFlow({
     event.preventDefault();
     setErrorMessage('');
     setStatusMessage('');
-    if (!/^\d{6}$/.test(code)) {
+    const codeValue = code.join('');
+    if (!/^\d{6}$/.test(codeValue)) {
       setErrorMessage('Enter the six-digit verification code.');
       return;
     }
@@ -138,9 +153,9 @@ function PasswordResetOtpFlow({
 
     setPendingAction('verify');
     try {
-      const grant = await verifyPasswordResetOtp(email, code);
+      const grant = await verifyPasswordResetOtp(email, codeValue);
       setResetGrant(grant);
-      setCode('');
+      setCode(emptyOtpCode());
       setStep('password');
     } catch (error) {
       setErrorMessage(getResetErrorMessage(error, 'verify'));
@@ -187,11 +202,23 @@ function PasswordResetOtpFlow({
 
   return (
     <section className={`auth-page password-reset-flow${embeddedClass}`} aria-labelledby="password-reset-title">
-      <div className="auth-panel">
+      <div className={`auth-panel${step === 'code' ? ' auth-panel--otp' : ''}`}>
+        {step === 'code' && (
+          <div className="otp-security-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 3.25 19 6v5.1c0 4.55-2.85 7.95-7 9.65-4.15-1.7-7-5.1-7-9.65V6l7-2.75Z" />
+              <path d="m9 12.1 2 2 4-4.2" />
+            </svg>
+          </div>
+        )}
         <div className="auth-heading">
           <p className="eyebrow"><span className="eyebrow-dot" /> Your CareerScout account</p>
           <h1 id="password-reset-title">
-            {step === 'success' ? 'Password reset complete.' : 'Reset your password.'}
+            {step === 'success'
+              ? 'Password reset complete.'
+              : step === 'code'
+                ? 'Check your inbox.'
+                : 'Reset your password.'}
           </h1>
           <p>
             {step === 'email' && 'Enter the email address linked to your account.'}
@@ -232,32 +259,33 @@ function PasswordResetOtpFlow({
 
         {step === 'code' && (
           <form className="auth-form verification-form" onSubmit={handleVerify} noValidate>
-            <label className="form-field" htmlFor="password-reset-code">
-              <span>Six-digit verification code</span>
-              <input
-                className="verification-code-input"
+            <Suspense fallback={null}>
+              <OtpCodeInput
                 id="password-reset-code"
-                name="resetCode"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
                 value={code}
-                onChange={(event) => {
-                  setCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                onChange={(digits) => {
+                  setCode(digits);
                   setErrorMessage('');
                 }}
-                aria-describedby={errorMessage ? 'password-reset-code-error' : undefined}
-                required
+                disabled={isPending}
+                hasError={Boolean(errorMessage)}
+                describedBy={errorMessage ? 'password-reset-code-error' : undefined}
               />
-            </label>
-            {statusMessage && <p className="auth-success" role="status">{statusMessage}</p>}
-            {errorMessage && <p className="auth-error" id="password-reset-code-error" role="alert">{errorMessage}</p>}
+            </Suspense>
+            {statusMessage && (
+              <p className="otp-feedback otp-feedback--success" role="status">
+                <span aria-hidden="true">✓</span>{statusMessage}
+              </p>
+            )}
+            {errorMessage && (
+              <p className="otp-feedback otp-feedback--error" id="password-reset-code-error" role="alert">
+                <span aria-hidden="true">!</span>{errorMessage}
+              </p>
+            )}
             {verifyCooldown > 0 && (
               <p className="form-hint" role="status">Wait {verifyCooldown} seconds before trying another code.</p>
             )}
-            <button className="button button-primary auth-submit" type="submit" disabled={isPending || code.length !== 6 || verifyCooldown > 0}>
+            <button className="button button-primary auth-submit" type="submit" disabled={isPending || code.join('').length !== 6 || verifyCooldown > 0}>
               {pendingAction === 'verify' ? 'Verifying code...' : 'Verify code'}
             </button>
             <div className="verification-actions">
@@ -268,7 +296,29 @@ function PasswordResetOtpFlow({
                     ? `Resend code in ${sendCooldown}s`
                     : 'Resend code'}
               </button>
-              {sendCooldown > 0 && <p className="form-hint" role="status">You can request another code in {sendCooldown} seconds.</p>}
+              {sendCooldown > 0 && (
+                <div className="otp-cooldown">
+                  <p className="otp-cooldown-label" role="status">
+                    Resend available in <strong>{sendCooldown}s</strong>
+                  </p>
+                  <div
+                    className="otp-cooldown-track"
+                    role="progressbar"
+                    aria-label="Resend cooldown"
+                    aria-valuemin={0}
+                    aria-valuemax={sendCooldownTotal}
+                    aria-valuenow={Math.max(0, sendCooldownTotal - sendCooldown)}
+                  >
+                    <span
+                      style={{
+                        width: `${sendCooldownTotal
+                          ? ((sendCooldownTotal - sendCooldown) / sendCooldownTotal) * 100
+                          : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
               {onExit && (
                 <button className="verification-check" type="button" onClick={exitFlow} disabled={isPending}>
                   {exitLabel}

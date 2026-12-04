@@ -101,11 +101,35 @@ async function startResetFromLogin(page) {
   await expect(page.getByRole('textbox', { name: 'Email address' })).toBeVisible();
 }
 
+function getOtpInputs(page) {
+  return page.getByRole('group', { name: 'Six-digit verification code' }).locator('input');
+}
+
+async function fillOtpCode(page, code) {
+  const inputs = getOtpInputs(page);
+  for (const [index, digit] of Array.from(code).entries()) {
+    await inputs.nth(index).fill(digit);
+  }
+}
+
+async function pasteOtpCode(page, code) {
+  const firstInput = getOtpInputs(page).first();
+  await firstInput.evaluate((input, pastedCode) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', pastedCode);
+    input.dispatchEvent(new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    }));
+  }, code);
+}
+
 async function requestAndVerifyCode(page, email = 'unknown@example.test') {
   await page.getByRole('textbox', { name: 'Email address' }).fill(email);
   await page.getByRole('button', { name: 'Send reset code' }).click();
-  await expect(page.getByRole('textbox', { name: 'Six-digit verification code' })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Six-digit verification code' }).fill('123456');
+  await expect(page.getByRole('group', { name: 'Six-digit verification code' })).toBeVisible();
+  await fillOtpCode(page, '123456');
   await page.getByRole('button', { name: 'Verify code' }).click();
   await expect(page.getByLabel('New password', { exact: true })).toBeVisible();
 }
@@ -121,14 +145,13 @@ test('signed-out reset sends a generic OTP, validates code and password, then co
   await expect(genericMessage).not.toContainText('No account was found');
   await expect(genericMessage).not.toContainText('unknown@example.test');
 
-  const codeInput = page.getByRole('textbox', { name: 'Six-digit verification code' });
   const verifyButton = page.getByRole('button', { name: 'Verify code' });
-  await codeInput.fill('111111');
+  await fillOtpCode(page, '111111');
   await verifyButton.click();
   await expect(page.getByRole('alert')).toContainText('invalid or expired');
-  await codeInput.fill('12ab56');
+  await fillOtpCode(page, '12ab56');
   await expect(verifyButton).toBeDisabled();
-  await codeInput.fill('123456');
+  await fillOtpCode(page, '123456');
   await verifyButton.click();
 
   const newPassword = page.getByLabel('New password', { exact: true });
@@ -157,6 +180,32 @@ test('signed-out reset sends a generic OTP, validates code and password, then co
     resetGrant: 'opaque-password-reset-grant-for-test',
     newPassword: 'Reset-Password-123',
   });
+});
+
+test('password-reset OTP boxes support typing, backspace, paste, and mobile layouts', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await mockPasswordResetBackend(page);
+  await startResetFromLogin(page);
+  await page.getByRole('textbox', { name: 'Email address' }).fill('person@example.test');
+  await page.getByRole('button', { name: 'Send reset code' }).click();
+
+  const inputs = getOtpInputs(page);
+  await expect(inputs).toHaveCount(6);
+  await inputs.nth(0).fill('1');
+  await inputs.nth(1).fill('2');
+  await expect(inputs.nth(2)).toBeFocused();
+  await inputs.nth(2).press('Backspace');
+  await expect(inputs.nth(1)).toBeFocused();
+
+  await pasteOtpCode(page, '123456');
+  for (const [index, digit] of Array.from('123456').entries()) {
+    await expect(inputs.nth(index)).toHaveValue(digit);
+  }
+  await expect(page.getByRole('button', { name: 'Verify code' })).toBeEnabled();
+
+  const card = page.locator('.auth-panel--otp');
+  const cardBounds = await card.boundingBox();
+  expect(cardBounds.x + cardBounds.width).toBeLessThanOrEqual(360);
 });
 
 test('reset resend respects cooldown and reports backend rate limits', async ({ page }) => {
@@ -202,7 +251,7 @@ test('cancelling reset clears OTP and grant state and does not persist credentia
 
   await page.getByRole('button', { name: 'Forgot Password?' }).click();
   await expect(page.getByRole('textbox', { name: 'Email address' })).toBeVisible();
-  await expect(page.getByRole('textbox', { name: 'Six-digit verification code' })).toHaveCount(0);
+  await expect(page.getByRole('group', { name: 'Six-digit verification code' })).toHaveCount(0);
   await expect(page.getByLabel('New password', { exact: true })).toHaveCount(0);
 });
 
@@ -224,7 +273,7 @@ test('expired OTP and reset grant are rejected without exposing account details'
   await startResetFromLogin(page);
   await page.getByRole('textbox', { name: 'Email address' }).fill('person@example.test');
   await page.getByRole('button', { name: 'Send reset code' }).click();
-  await page.getByRole('textbox', { name: 'Six-digit verification code' }).fill('123456');
+  await fillOtpCode(page, '123456');
   await page.getByRole('button', { name: 'Verify code' }).click();
   await expect(page.getByRole('alert')).toContainText('invalid or expired');
   await expect(page.getByRole('alert')).not.toContainText('account');

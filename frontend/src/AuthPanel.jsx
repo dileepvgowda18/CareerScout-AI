@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
   createUserWithEmailAndPassword,
   GoogleAuthProvider,
@@ -16,6 +16,12 @@ import {
 } from './authApi.js';
 import { getApiRequestErrorMessage } from './apiRequest.js';
 import PasswordResetOtpFlow from './PasswordResetOtpFlow.jsx';
+
+const OtpCodeInput = lazy(() => import('./OtpCodeInput.jsx'));
+
+function emptyOtpCode() {
+  return Array.from({ length: 6 }, () => '');
+}
 
 function getAuthErrorMessage(error) {
   switch (error?.code) {
@@ -55,8 +61,9 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
   const [mode, setMode] = useState(initialMode);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [verificationCode, setVerificationCode] = useState('');
+  const [verificationCode, setVerificationCode] = useState(emptyOtpCode);
   const [verificationCooldown, setVerificationCooldown] = useState(0);
+  const [verificationCooldownTotal, setVerificationCooldownTotal] = useState(0);
   const [hasActiveVerificationChallenge, setHasActiveVerificationChallenge] = useState(false);
   const [pendingAction, setPendingAction] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
@@ -78,8 +85,9 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
     const nextUid = nextVerificationUser?.uid ?? null;
     if (verificationUserUidRef.current !== nextUid) {
       verificationUserUidRef.current = nextUid;
-      setVerificationCode('');
+      setVerificationCode(emptyOtpCode());
       setVerificationCooldown(0);
+      setVerificationCooldownTotal(0);
       setHasActiveVerificationChallenge(false);
       setPendingAction('');
       setErrorMessage('');
@@ -130,8 +138,9 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
     await targetUser.getIdToken(true);
     if (!isCurrentVerificationUser(targetUser)) return;
     setVerificationUser(null);
-    setVerificationCode('');
+    setVerificationCode(emptyOtpCode());
     setVerificationCooldown(0);
+    setVerificationCooldownTotal(0);
     setHasActiveVerificationChallenge(false);
     setVerificationMessage('Email verified. Choose your username to continue.');
     onAuthenticated(targetUser);
@@ -139,6 +148,12 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
 
   function isCurrentVerificationUser(targetUser) {
     return isCurrentFirebaseUser(auth?.currentUser, targetUser);
+  }
+
+  function startVerificationCooldown(seconds) {
+    const duration = Math.max(0, Math.ceil(seconds));
+    setVerificationCooldown(duration);
+    setVerificationCooldownTotal(duration);
   }
 
   async function sendInitialVerificationCode(targetUser) {
@@ -153,7 +168,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
         return;
       }
       setHasActiveVerificationChallenge(true);
-      setVerificationCooldown(60);
+      startVerificationCooldown(60);
       setVerificationMessage(`A six-digit verification code was sent to ${targetUser.email}.`);
     } catch (error) {
       if (!isCurrentVerificationUser(targetUser)) return;
@@ -165,7 +180,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
       } else if (error instanceof RegistrationOtpApiError && error.status === 429) {
         const cooldown = error.retryAfterSeconds ?? 60;
         setHasActiveVerificationChallenge(false);
-        setVerificationCooldown(cooldown);
+        startVerificationCooldown(cooldown);
         setVerificationMessage(`Please wait ${cooldown} second${cooldown === 1 ? '' : 's'} before requesting a code.`);
       } else {
         setHasActiveVerificationChallenge(false);
@@ -201,7 +216,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
       if (mode === 'register') {
         const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
         setVerificationUser(result.user);
-        setVerificationCode('');
+        setVerificationCode(emptyOtpCode());
         setHasActiveVerificationChallenge(false);
         onAuthenticated(result.user);
         await sendInitialVerificationCode(result.user);
@@ -209,7 +224,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
         const result = await signInWithEmailAndPassword(auth, email.trim(), password);
         if (requiresRegistrationOtp(result.user)) {
           setVerificationUser(result.user);
-          setVerificationCode('');
+          setVerificationCode(emptyOtpCode());
           setHasActiveVerificationChallenge(false);
           onAuthenticated(result.user);
           await sendInitialVerificationCode(result.user);
@@ -236,7 +251,8 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
     event.preventDefault();
     setErrorMessage('');
     setVerificationMessage('');
-    if (!/^\d{6}$/.test(verificationCode)) {
+    const code = verificationCode.join('');
+    if (!/^\d{6}$/.test(code)) {
       setErrorMessage('Enter the six-digit verification code.');
       return;
     }
@@ -244,7 +260,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
 
     setPendingAction('verify');
     try {
-      const result = await requestRegistrationOtp('verify', verificationUser, verificationCode);
+      const result = await requestRegistrationOtp('verify', verificationUser, code);
       if (!isCurrentVerificationUser(verificationUser)) return;
       if (result?.verified !== true) {
         throw new Error('The verification service did not confirm your email.');
@@ -274,13 +290,13 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
         await completeEmailVerification(verificationUser);
         return;
       }
-      setVerificationCooldown(60);
+      startVerificationCooldown(60);
       setVerificationMessage(`A new verification code was sent to ${verificationUser.email}.`);
     } catch (error) {
       if (!isCurrentVerificationUser(verificationUser)) return;
       if (error instanceof RegistrationOtpApiError && error.status === 429) {
         const cooldown = error.retryAfterSeconds ?? 60;
-        setVerificationCooldown(cooldown);
+        startVerificationCooldown(cooldown);
         setVerificationMessage(`Please wait ${cooldown} second${cooldown === 1 ? '' : 's'} before requesting another code.`);
       } else if (error instanceof RegistrationOtpApiError
         && error.status === 409
@@ -301,8 +317,9 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
     try {
       await signOut(auth);
       setVerificationUser(null);
-      setVerificationCode('');
+      setVerificationCode(emptyOtpCode());
       setVerificationCooldown(0);
+      setVerificationCooldownTotal(0);
       setHasActiveVerificationChallenge(false);
       setVerificationMessage('');
       setMode('login');
@@ -348,7 +365,15 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
 
   return (
     <section className="auth-page" aria-labelledby="auth-title">
-      <div className="auth-panel">
+      <div className={`auth-panel${verificationRequired ? ' auth-panel--otp' : ''}`}>
+        {verificationRequired && (
+          <div className="otp-security-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none">
+              <path d="M12 3.25 19 6v5.1c0 4.55-2.85 7.95-7 9.65-4.15-1.7-7-5.1-7-9.65V6l7-2.75Z" />
+              <path d="m9 12.1 2 2 4-4.2" />
+            </svg>
+          </div>
+        )}
         <div className="auth-heading">
           <p className="eyebrow"><span className="eyebrow-dot" /> Your CareerScout account</p>
           <h1 id="auth-title">
@@ -360,7 +385,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
           </h1>
           <p>
             {verificationRequired
-              ? `Enter the six-digit code sent to ${verificationUser.email}.`
+              ? `A six-digit code was sent to ${verificationUser.email}. Enter it below to confirm your email.`
               : mode === 'register'
                 ? 'Start building a clearer picture of your next step.'
                 : 'Sign in to continue to CareerScout.'}
@@ -425,32 +450,33 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
           </form>
         ) : (
           <form className="auth-form verification-form" onSubmit={handleVerifyCode}>
-            <label className="form-field" htmlFor="registration-verification-code">
-              <span>Six-digit verification code</span>
-              <input
-                className="verification-code-input"
+            <Suspense fallback={null}>
+              <OtpCodeInput
                 id="registration-verification-code"
-                name="verificationCode"
-                type="text"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                pattern="[0-9]{6}"
-                maxLength={6}
                 value={verificationCode}
-                onChange={(event) => {
-                  setVerificationCode(event.target.value.replace(/\D/g, '').slice(0, 6));
+                onChange={(digits) => {
+                  setVerificationCode(digits);
                   setErrorMessage('');
                 }}
-                aria-describedby={errorMessage ? 'verification-code-error' : undefined}
-                required
+                disabled={isPending}
+                hasError={Boolean(errorMessage)}
+                describedBy={errorMessage ? 'verification-code-error' : undefined}
               />
-            </label>
-            {verificationMessage && <p className="auth-success" role="status">{verificationMessage}</p>}
-            {errorMessage && <p className="auth-error" id="verification-code-error" role="alert">{errorMessage}</p>}
+            </Suspense>
+            {verificationMessage && (
+              <p className="otp-feedback otp-feedback--success" role="status">
+                <span aria-hidden="true">✓</span>{verificationMessage}
+              </p>
+            )}
+            {errorMessage && (
+              <p className="otp-feedback otp-feedback--error" id="verification-code-error" role="alert">
+                <span aria-hidden="true">!</span>{errorMessage}
+              </p>
+            )}
             <button
               className="button button-primary auth-submit"
               type="submit"
-              disabled={isPending || verificationCode.length !== 6}
+              disabled={isPending || verificationCode.join('').length !== 6}
             >
               {pendingAction === 'verify' ? 'Verifying code...' : 'Verify email'}
             </button>
@@ -483,9 +509,27 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
                 </button>
               )}
               {verificationCooldown > 0 && (
-                <p className="form-hint" role="status">
-                  You can request another code in {verificationCooldown} seconds.
-                </p>
+                <div className="otp-cooldown">
+                  <p className="otp-cooldown-label" role="status">
+                    Resend available in <strong>{verificationCooldown}s</strong>
+                  </p>
+                  <div
+                    className="otp-cooldown-track"
+                    role="progressbar"
+                    aria-label="Resend cooldown"
+                    aria-valuemin={0}
+                    aria-valuemax={verificationCooldownTotal}
+                    aria-valuenow={Math.max(0, verificationCooldownTotal - verificationCooldown)}
+                  >
+                    <span
+                      style={{
+                        width: `${verificationCooldownTotal
+                          ? ((verificationCooldownTotal - verificationCooldown) / verificationCooldownTotal) * 100
+                          : 0}%`,
+                      }}
+                    />
+                  </div>
+                </div>
               )}
               <button
                 className="verification-check"

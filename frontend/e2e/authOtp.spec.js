@@ -67,7 +67,31 @@ async function registerThroughApp(page) {
   await page.getByRole('textbox', { name: 'Email address' }).fill(`otp-${randomUUID()}@example.test`);
   await page.getByLabel('Password').fill('E2e-Registration-Pass9');
   await page.locator('.auth-page').getByRole('button', { name: 'Create Account', exact: true }).click();
-  await expect(page.getByRole('textbox', { name: 'Six-digit verification code' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Six-digit verification code' })).toBeVisible();
+}
+
+function getOtpInputs(page) {
+  return page.getByRole('group', { name: 'Six-digit verification code' }).locator('input');
+}
+
+async function fillOtpCode(page, code) {
+  const inputs = getOtpInputs(page);
+  for (const [index, digit] of Array.from(code).entries()) {
+    await inputs.nth(index).fill(digit);
+  }
+}
+
+async function pasteOtpCode(page, code) {
+  const firstInput = getOtpInputs(page).first();
+  await firstInput.evaluate((input, pastedCode) => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', pastedCode);
+    input.dispatchEvent(new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData,
+    }));
+  }, code);
 }
 
 test('registration sends a six-digit OTP, rejects invalid codes, and proceeds after valid verification', async ({ page }) => {
@@ -76,18 +100,41 @@ test('registration sends a six-digit OTP, rejects invalid codes, and proceeds af
   await expect(page.getByRole('status').filter({ hasText: 'six-digit verification code was sent' })).toBeVisible();
   expect(requests.send).toBe(1);
 
-  const codeInput = page.getByRole('textbox', { name: 'Six-digit verification code' });
   const verifyButton = page.locator('.verification-form').getByRole('button', { name: 'Verify email' });
-  await codeInput.fill('12345');
+  await fillOtpCode(page, '12345');
   await expect(verifyButton).toBeDisabled();
-  await codeInput.fill('111111');
+  await fillOtpCode(page, '111111');
   await verifyButton.click();
-  await expect(page.locator('.auth-error')).toContainText('incorrect or expired');
+  await expect(page.locator('.otp-feedback--error')).toContainText('incorrect or expired');
 
-  await codeInput.fill('123456');
+  await fillOtpCode(page, '123456');
   await verifyButton.click();
   await expect(page.getByRole('heading', { name: 'Choose your username' })).toBeVisible();
   expect(requests.verify).toBe(2);
+});
+
+test('registration OTP boxes support typing, backspace, full-code paste, and mobile widths', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 800 });
+  await mockAuthOtpBackend(page);
+  await registerThroughApp(page);
+
+  const inputs = getOtpInputs(page);
+  await expect(inputs).toHaveCount(6);
+  await inputs.nth(0).fill('1');
+  await inputs.nth(1).fill('2');
+  await expect(inputs.nth(2)).toBeFocused();
+  await inputs.nth(2).press('Backspace');
+  await expect(inputs.nth(1)).toBeFocused();
+
+  await pasteOtpCode(page, '123456');
+  for (const [index, digit] of Array.from('123456').entries()) {
+    await expect(inputs.nth(index)).toHaveValue(digit);
+  }
+  await expect(page.locator('.verification-form').getByRole('button', { name: 'Verify email' })).toBeEnabled();
+
+  const card = page.locator('.auth-panel--otp');
+  const cardBounds = await card.boundingBox();
+  expect(cardBounds.x + cardBounds.width).toBeLessThanOrEqual(360);
 });
 
 test('an active challenge is reused and successful resend starts a cooldown', async ({ page }) => {
@@ -126,7 +173,7 @@ test('existing unverified password users are prompted to verify and remain outsi
   await page.getByLabel('Password').fill(account.password);
   await page.locator('.auth-page').getByRole('button', { name: 'Sign In', exact: true }).click();
 
-  await expect(page.getByRole('textbox', { name: 'Six-digit verification code' })).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Six-digit verification code' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Verify your email.' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
   expect(requests.send).toBe(1);
