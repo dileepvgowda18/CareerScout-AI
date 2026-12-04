@@ -58,6 +58,38 @@ export async function createVerifiedAccount() {
   return { uid: created.localId, email, password, idToken: signedIn.idToken };
 }
 
+export async function createUnverifiedAccount() {
+  const suffix = randomUUID();
+  const email = `playwright-${suffix}@example.test`;
+  const password = `E2e-${randomUUID()}-Pass9`;
+  const created = await authRequest('accounts:signUp', {
+    email,
+    password,
+    returnSecureToken: true,
+  });
+  return { uid: created.localId, email, password, idToken: created.idToken };
+}
+
+export async function markEmulatorAccountVerified(idToken) {
+  const accountInfo = await authRequest('accounts:lookup', { idToken });
+  const email = accountInfo.users?.[0]?.email;
+  const verification = await authRequest('accounts:sendOobCode', {
+    requestType: 'VERIFY_EMAIL',
+    idToken,
+  });
+  let oobCode = verification.oobCode;
+  if (!oobCode) {
+    const codesResponse = await fetch(`${authEmulator}/emulator/v1/projects/${projectId}/oobCodes`);
+    const codes = await codesResponse.json();
+    oobCode = codes.oobCodes?.find((item) => item.email === email)?.oobCode;
+  }
+  if (!oobCode) throw new Error('Auth emulator did not provide an email verification code.');
+  return authRequest('accounts:update', {
+    oobCode,
+    returnSecureToken: true,
+  });
+}
+
 export async function createRulesTestEnvironment() {
   return initializeTestEnvironment({
     projectId,

@@ -8,8 +8,10 @@ import socket
 import threading
 import time
 import unicodedata
+import uuid
 from concurrent.futures import wait
 from datetime import datetime, timezone
+from functools import lru_cache
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -20,19 +22,29 @@ import firebase_admin
 from dotenv import load_dotenv
 from firebase_admin import auth as firebase_auth
 from firebase_admin import exceptions as firebase_exceptions
-from fastapi import Depends, FastAPI, HTTPException, Query, Request as FastAPIRequest
+from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Request as FastAPIRequest
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google.auth import exceptions as google_auth_exceptions
 from google.auth.exceptions import DefaultCredentialsError
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
+from email_otp import (
+    BrevoEmailSender,
+    EmailOtpService,
+    FirestoreOtpStore,
+    OtpEmailError,
+    OtpPurpose,
+    OtpStorageError,
+    load_hmac_secret,
+)
 from rate_limiting import (
     JobDiscoveryRateLimitMiddleware,
     RateLimitConfig,
     RateLimitStorageError,
     RateLimiter,
+    resolve_client_ip,
 )
 from provider_controls import (
     BoundedThreadPoolExecutor,
@@ -167,6 +179,7 @@ app.add_middleware(
     ],
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],
 )
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -2168,6 +2181,46 @@ def get_firebase_admin_app():
     return admin_app
 
 
+def _ensure_password_reset_not_pending(admin_app, user_id):
+    try:
+        revocation = (
+            firebase_admin.firestore.client(app=admin_app)
+            .collection("auth_session_revocations")
+            .document(user_id)
+            .get()
+        )
+        if not revocation.exists:
+            return
+        data = revocation.to_dict()
+        if not isinstance(data, dict):
+            raise RuntimeError("Invalid password reset session state.")
+        pending = data.get("reset_pending", False)
+        if pending is True:
+            raise HTTPException(
+                status_code=403,
+                detail={
+                    "code": "password-reset-in-progress",
+                    "message": "This account is temporarily unavailable while its password is being reset.",
+                },
+            )
+        if pending is not False:
+            raise RuntimeError("Invalid password reset session state.")
+    except HTTPException:
+        raise
+    except Exception as error:
+        logging.getLogger(__name__).error(
+            "Firebase session state unavailable: category=password-reset-state-read-failure; exception_type=%s",
+            _safe_exception_type(error),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "firebase-session-state-unavailable",
+                "message": "Firebase session state is temporarily unavailable.",
+            },
+        ) from error
+
+
 def require_firebase_user(
     request: FastAPIRequest,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
@@ -2186,7 +2239,7 @@ def require_firebase_user(
         decoded_token = firebase_auth.verify_id_token(
             credentials.credentials,
             app=admin_app,
-            check_revoked=False,
+            check_revoked=True,
         )
     except firebase_auth.ExpiredIdTokenError as error:
         logging.getLogger(__name__).warning(
@@ -2362,7 +2415,81 @@ def require_firebase_user(
     firebase_claims = decoded_token.get("firebase", {})
     if decoded_token.get("email_verified") is not True and firebase_claims.get("sign_in_provider") != "google.com":
         raise HTTPException(status_code=403, detail="Verify your email before requesting learning resources.")
+    _ensure_password_reset_not_pending(admin_app, user_id)
     return user_id
+
+
+def require_registration_otp_user(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
+):
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "firebase-sign-in-required", "message": "A Firebase sign-in token is required."},
+        )
+
+    admin_app = get_firebase_admin_app()
+    try:
+        decoded_token = firebase_auth.verify_id_token(
+            credentials.credentials,
+            app=admin_app,
+            check_revoked=True,
+        )
+    except (
+        firebase_auth.ExpiredIdTokenError,
+        firebase_auth.RevokedIdTokenError,
+        firebase_auth.InvalidIdTokenError,
+        google_auth_exceptions.MalformedError,
+        google_auth_exceptions.InvalidValue,
+        google_auth_exceptions.InvalidType,
+        ValueError,
+        TypeError,
+        firebase_auth.UserDisabledError,
+        firebase_auth.UserNotFoundError,
+    ) as error:
+        category, error_code, user_message = _classify_token_verification_error(error)
+        logging.getLogger(__name__).warning(
+            "Registration OTP auth rejected request: category=%s; exception_type=%s",
+            category,
+            _safe_exception_type(error),
+        )
+        raise HTTPException(
+            status_code=401,
+            detail={"code": error_code, "message": user_message},
+        ) from error
+    except (
+        DefaultCredentialsError,
+        google_auth_exceptions.TransportError,
+        google_auth_exceptions.TimeoutError,
+        TimeoutError,
+        ConnectionError,
+        socket.gaierror,
+        firebase_exceptions.FirebaseError,
+    ) as error:
+        logging.getLogger(__name__).error(
+            "Registration OTP token verification unavailable: exception_type=%s",
+            _safe_exception_type(error),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "firebase-verification-unavailable", "message": "Firebase token verification is temporarily unavailable."},
+        ) from error
+    except Exception as error:
+        logging.getLogger(__name__).error(
+            "Registration OTP token verification failed: exception_type=%s",
+            _safe_exception_type(error),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "firebase-verification-unavailable", "message": "Firebase token verification is temporarily unavailable."},
+        ) from error
+
+    if not decoded_token.get("uid") or not decoded_token.get("email"):
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "firebase-token-invalid", "message": "Firebase could not verify this sign-in token."},
+        )
+    return decoded_token
 
 
 async def require_rate_limited_learning_user(
@@ -2388,6 +2515,616 @@ async def require_rate_limited_learning_user(
             headers={"Retry-After": str(retry_after)},
         )
     return user_id
+
+
+class OtpCodeRequest(BaseModel):
+    code: str = Field(max_length=64)
+
+
+class OtpEmailRequest(BaseModel):
+    email: str = Field(max_length=254)
+
+
+class PasswordResetOtpVerificationRequest(OtpEmailRequest):
+    code: str = Field(max_length=64)
+
+
+class PasswordResetCompletionRequest(BaseModel):
+    reset_grant: SecretStr = Field(alias="resetGrant", min_length=16, max_length=128)
+    new_password: SecretStr = Field(alias="newPassword", min_length=8, max_length=128)
+
+
+@lru_cache(maxsize=1)
+def get_email_otp_service():
+    try:
+        admin_app = get_firebase_admin_app()
+        return EmailOtpService(
+            store=FirestoreOtpStore(firebase_admin.firestore.client(app=admin_app)),
+            email_sender=BrevoEmailSender.from_environment(),
+            secret=load_hmac_secret(),
+        )
+    except HTTPException:
+        raise
+    except Exception as error:
+        logging.getLogger(__name__).error(
+            "Email OTP service is unavailable: exception_type=%s",
+            _safe_exception_type(error),
+        )
+        raise HTTPException(
+            status_code=503,
+            detail="Email verification is temporarily unavailable.",
+        ) from error
+
+
+async def _enforce_otp_rate_limit(
+    request: FastAPIRequest,
+    service: EmailOtpService,
+    purpose: OtpPurpose,
+    operation: str,
+    account_subject: str,
+):
+    if operation == "send":
+        limit = rate_limit_config.otp_send_limit
+        window_seconds = rate_limit_config.otp_send_window_seconds
+    elif operation == "resend":
+        limit = rate_limit_config.otp_resend_limit
+        window_seconds = rate_limit_config.otp_resend_window_seconds
+    else:
+        limit = rate_limit_config.otp_verify_limit
+        window_seconds = rate_limit_config.otp_verify_window_seconds
+
+    account_hash = service.rate_limit_subject(account_subject)
+    client_ip = resolve_client_ip(
+        request.scope,
+        rate_limit_config.trusted_proxy_networks,
+    )
+    checks = (
+        (f"email-otp-{purpose.value}-{operation}-account", account_hash),
+        (f"email-otp-{purpose.value}-{operation}-ip", client_ip),
+    )
+    for scope, subject in checks:
+        try:
+            retry_after = await rate_limiter.check(
+                scope,
+                subject,
+                limit,
+                window_seconds,
+            )
+        except RateLimitStorageError as error:
+            logging.getLogger(__name__).error(
+                "Email OTP rate-limit storage failed: exception_type=%s",
+                _safe_exception_type(error),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Rate limiting is temporarily unavailable.",
+            ) from error
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded. Please retry later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+def _normalized_otp_email(email: str) -> str | None:
+    normalized = email.strip().casefold()
+    if len(normalized) > 254 or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", normalized):
+        return None
+    return normalized
+
+
+def _log_otp_failure(message: str, error: Exception):
+    logging.getLogger(__name__).error(
+        "%s: exception_type=%s",
+        message,
+        _safe_exception_type(error),
+    )
+
+
+def _reset_request_accepted():
+    return {
+        "message": "If an account exists for that email, a password reset code will be sent."
+    }
+
+
+def _has_password_sign_in_provider(firebase_user):
+    providers = getattr(firebase_user, "provider_data", None)
+    if not isinstance(providers, (list, tuple)):
+        return False
+    return any(
+        getattr(provider, "provider_id", None) == "password"
+        for provider in providers
+    )
+
+
+def _process_password_reset_otp_request(
+    service: EmailOtpService,
+    email: str,
+    resend: bool,
+):
+    try:
+        firebase_user = firebase_auth.get_user_by_email(
+            email,
+            app=get_firebase_admin_app(),
+        )
+    except firebase_auth.UserNotFoundError:
+        return
+    except Exception as error:
+        _log_otp_failure("Password reset account lookup failed", error)
+        return
+
+    uid = getattr(firebase_user, "uid", None)
+    account_email = getattr(firebase_user, "email", None)
+    if (
+        not uid
+        or not account_email
+        or getattr(firebase_user, "disabled", False)
+        or not _has_password_sign_in_provider(firebase_user)
+    ):
+        return
+
+    try:
+        if resend:
+            service.resend(OtpPurpose.PASSWORD_RESET, uid, account_email)
+        else:
+            service.send_initial(OtpPurpose.PASSWORD_RESET, uid, account_email)
+    except Exception as error:
+        _log_otp_failure("Password reset OTP background task failed", error)
+
+
+def _invalid_reset_code():
+    return HTTPException(
+        status_code=400,
+        detail="The verification code is invalid or expired.",
+    )
+
+
+def _get_registration_otp_context(identity: dict):
+    if identity.get("firebase", {}).get("sign_in_provider") != "password":
+        raise HTTPException(status_code=403, detail="Email OTP is available for email/password accounts.")
+
+    uid = identity["uid"]
+    token_email = identity["email"]
+    admin_app = get_firebase_admin_app()
+    try:
+        firebase_user = firebase_auth.get_user(uid, app=admin_app)
+    except firebase_auth.UserNotFoundError as error:
+        raise HTTPException(status_code=401, detail="Firebase account is unavailable.") from error
+    except Exception as error:
+        _log_otp_failure("Registration OTP account lookup failed", error)
+        raise HTTPException(status_code=503, detail="Firebase is temporarily unavailable.") from error
+
+    email = getattr(firebase_user, "email", None)
+    if not email or email.casefold() != token_email.strip().casefold():
+        raise HTTPException(status_code=409, detail="The account email changed. Sign in again to continue.")
+    return uid, email, admin_app, getattr(firebase_user, "email_verified", False)
+
+
+@app.post("/api/auth/registration/otp/send")
+async def send_registration_otp(
+    request: FastAPIRequest,
+    identity: dict = Depends(require_registration_otp_user),
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    uid = identity["uid"]
+    await _enforce_otp_rate_limit(
+        request, service, OtpPurpose.REGISTRATION, "send", uid
+    )
+    uid, email, _, email_verified = _get_registration_otp_context(identity)
+    if email_verified:
+        return {"verified": True}
+
+    try:
+        result = service.send_initial(OtpPurpose.REGISTRATION, uid, email)
+    except (OtpStorageError, OtpEmailError) as error:
+        _log_otp_failure("Registration OTP request failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="A verification code could not be sent. Please try again later.",
+        ) from error
+
+    if result.status == "active":
+        raise HTTPException(
+            status_code=409,
+            detail="A verification code is already active. Use the resend endpoint after the cooldown.",
+        )
+    return {"message": "Verification code sent."}
+
+
+@app.post("/api/auth/registration/otp/resend")
+async def resend_registration_otp(
+    request: FastAPIRequest,
+    identity: dict = Depends(require_registration_otp_user),
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    uid = identity["uid"]
+    await _enforce_otp_rate_limit(
+        request, service, OtpPurpose.REGISTRATION, "resend", uid
+    )
+    uid, email, _, email_verified = _get_registration_otp_context(identity)
+    if email_verified:
+        return {"verified": True}
+
+    try:
+        result = service.resend(OtpPurpose.REGISTRATION, uid, email)
+    except (OtpStorageError, OtpEmailError) as error:
+        _log_otp_failure("Registration OTP resend failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="A verification code could not be sent. Please try again later.",
+        ) from error
+    if result.status == "cooldown":
+        raise HTTPException(
+            status_code=429,
+            detail="Please wait before requesting another verification code.",
+            headers={"Retry-After": str(result.retry_after or 1)},
+        )
+    if result.status == "missing":
+        raise HTTPException(status_code=409, detail="Request a verification code first.")
+    return {"message": "Verification code sent."}
+
+
+@app.post("/api/auth/registration/otp/verify")
+async def verify_registration_otp(
+    request: FastAPIRequest,
+    body: OtpCodeRequest,
+    identity: dict = Depends(require_registration_otp_user),
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    uid, email, admin_app, email_verified = _get_registration_otp_context(identity)
+    await _enforce_otp_rate_limit(
+        request, service, OtpPurpose.REGISTRATION, "verify", uid
+    )
+    if email_verified:
+        return {"verified": True}
+
+    try:
+        result = service.verify_registration(uid, email, body.code)
+    except OtpStorageError as error:
+        _log_otp_failure("Registration OTP verification failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Email verification is temporarily unavailable.",
+        ) from error
+    if result.status != "verified":
+        raise HTTPException(status_code=400, detail="The verification code is invalid or expired.")
+
+    try:
+        firebase_auth.update_user(uid, email_verified=True, app=admin_app)
+    except Exception as error:
+        _log_otp_failure("Firebase email verification update failed", error)
+        raise HTTPException(status_code=503, detail="Firebase is temporarily unavailable.") from error
+    return {"verified": True}
+
+
+@app.post("/api/auth/password-reset/otp/send", status_code=202)
+async def send_password_reset_otp(
+    request: FastAPIRequest,
+    body: OtpEmailRequest,
+    background_tasks: BackgroundTasks,
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    accepted = _reset_request_accepted()
+    email = _normalized_otp_email(body.email)
+    rate_subject = email or body.email.strip().casefold()
+    await _enforce_otp_rate_limit(
+        request, service, OtpPurpose.PASSWORD_RESET, "send", rate_subject
+    )
+    if email is None:
+        return accepted
+
+    background_tasks.add_task(
+        _process_password_reset_otp_request,
+        service,
+        email,
+        False,
+    )
+    return accepted
+
+
+@app.post("/api/auth/password-reset/otp/resend", status_code=202)
+async def resend_password_reset_otp(
+    request: FastAPIRequest,
+    body: OtpEmailRequest,
+    background_tasks: BackgroundTasks,
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    accepted = _reset_request_accepted()
+    email = _normalized_otp_email(body.email)
+    rate_subject = email or body.email.strip().casefold()
+    await _enforce_otp_rate_limit(
+        request, service, OtpPurpose.PASSWORD_RESET, "resend", rate_subject
+    )
+    if email is None:
+        return accepted
+
+    background_tasks.add_task(
+        _process_password_reset_otp_request,
+        service,
+        email,
+        True,
+    )
+    return accepted
+
+
+@app.post("/api/auth/password-reset/otp/verify")
+async def verify_password_reset_otp(
+    request: FastAPIRequest,
+    body: PasswordResetOtpVerificationRequest,
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    email = _normalized_otp_email(body.email)
+    rate_subject = email or body.email.strip().casefold()
+    await _enforce_otp_rate_limit(
+        request, service, OtpPurpose.PASSWORD_RESET, "verify", rate_subject
+    )
+    if email is None:
+        raise _invalid_reset_code()
+    try:
+        firebase_user = firebase_auth.get_user_by_email(
+            email,
+            app=get_firebase_admin_app(),
+        )
+    except firebase_auth.UserNotFoundError:
+        raise _invalid_reset_code()
+    except Exception as error:
+        _log_otp_failure("Password reset account lookup failed", error)
+        raise _invalid_reset_code() from error
+
+    uid = getattr(firebase_user, "uid", None)
+    account_email = getattr(firebase_user, "email", None)
+    if (
+        not uid
+        or not account_email
+        or getattr(firebase_user, "disabled", False)
+        or not _has_password_sign_in_provider(firebase_user)
+    ):
+        raise _invalid_reset_code()
+    try:
+        result = service.verify_password_reset(uid, account_email, body.code)
+    except OtpStorageError as error:
+        _log_otp_failure("Password reset OTP verification failed", error)
+        raise _invalid_reset_code() from error
+    if result.status != "verified" or not result.reset_grant:
+        raise _invalid_reset_code()
+    return {"resetGrant": result.reset_grant}
+
+
+@app.post("/api/auth/password-reset/complete")
+def complete_password_reset(
+    body: PasswordResetCompletionRequest,
+    service: EmailOtpService = Depends(get_email_otp_service),
+):
+    reset_grant = body.reset_grant.get_secret_value()
+    try:
+        status, uid = service.consume_reset_grant(reset_grant)
+    except OtpStorageError as error:
+        _log_otp_failure("Password reset grant storage failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset is temporarily unavailable.",
+        ) from error
+    if status != "consumed" or not uid:
+        raise HTTPException(status_code=400, detail="The password reset grant is invalid or expired.")
+
+    try:
+        admin_app = get_firebase_admin_app()
+        firebase_user = firebase_auth.get_user(uid, app=admin_app)
+    except firebase_auth.UserNotFoundError as error:
+        raise HTTPException(
+            status_code=400,
+            detail="The password reset grant is invalid or expired.",
+        ) from error
+    except Exception as error:
+        _log_otp_failure("Password reset account lookup failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset is temporarily unavailable.",
+        ) from error
+    if (
+        getattr(firebase_user, "disabled", False)
+        or not _has_password_sign_in_provider(firebase_user)
+    ):
+        raise HTTPException(status_code=400, detail="The password reset grant is invalid or expired.")
+
+    operation_id = uuid.uuid4().hex
+    lock_now_ms = int(time.time() * 1000)
+    try:
+        firestore_client = firebase_admin.firestore.client(app=admin_app)
+        revocation_document = firestore_client.collection(
+            "auth_session_revocations"
+        ).document(uid)
+        claimed = _claim_password_reset_session_revocation(
+            firestore_client,
+            revocation_document,
+            operation_id,
+            lock_now_ms,
+        )
+    except Exception as error:
+        _log_otp_failure("Password reset session lock failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset is temporarily unavailable. Request a new reset code to try again.",
+        ) from error
+    if not claimed:
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset is temporarily unavailable. Request a new reset code to try again.",
+        )
+
+    auth_mutation_started = False
+    try:
+        if not _verify_password_reset_session_lock(
+            firestore_client,
+            revocation_document,
+            operation_id,
+        ):
+            raise RuntimeError("Password reset operation lock was lost.")
+        auth_mutation_started = True
+        firebase_auth.update_user(
+            uid,
+            password=body.new_password.get_secret_value(),
+            app=admin_app,
+        )
+        if not _verify_password_reset_session_lock(
+            firestore_client,
+            revocation_document,
+            operation_id,
+        ):
+            raise RuntimeError("Password reset operation lock was lost.")
+        firebase_auth.revoke_refresh_tokens(uid, app=admin_app)
+        if not _verify_password_reset_session_lock(
+            firestore_client,
+            revocation_document,
+            operation_id,
+        ):
+            raise RuntimeError("Password reset operation lock was lost.")
+        firebase_user = firebase_auth.get_user(uid, app=admin_app)
+        valid_after_ms = getattr(firebase_user, "tokens_valid_after_timestamp", None)
+        if (
+            isinstance(valid_after_ms, bool)
+            or not isinstance(valid_after_ms, int)
+            or valid_after_ms <= 0
+        ):
+            raise RuntimeError("Firebase did not provide a valid token revocation timestamp.")
+        if not _finalize_password_reset_session_revocation(
+            firestore_client,
+            revocation_document,
+            operation_id,
+            valid_after_ms,
+        ):
+            raise RuntimeError("Password reset operation lock was lost.")
+    except Exception as error:
+        if auth_mutation_started:
+            logging.getLogger(__name__).error(
+                "Password reset ownership retained: category=auth-mutation-outcome-unknown"
+            )
+        else:
+            try:
+                _release_password_reset_session_lock(
+                    firestore_client,
+                    revocation_document,
+                    operation_id,
+                )
+            except Exception as release_error:
+                _log_otp_failure("Password reset session lock release failed", release_error)
+        _log_otp_failure("Firebase password reset failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password reset is temporarily unavailable. Request a new reset code to try again.",
+        ) from error
+    return {"message": "Password reset successfully."}
+
+
+def _run_firestore_transaction(firestore_client, operation):
+    transaction = firestore_client.transaction()
+
+    @firebase_admin.firestore.transactional
+    def run(transaction):
+        return operation(transaction)
+
+    return run(transaction)
+
+
+def _claim_password_reset_session_revocation(
+    firestore_client,
+    revocation_document,
+    operation_id,
+    now_ms,
+):
+    def claim(transaction):
+        snapshot = revocation_document.get(transaction=transaction)
+        current = snapshot.to_dict() if snapshot.exists else {}
+        current_operation = current.get("reset_operation_id")
+        operation_started_at = current.get("reset_operation_started_at_ms")
+        if current_operation or (
+            current.get("reset_pending") is True
+            and operation_started_at is not None
+        ):
+            return False
+
+        transaction.set(
+            revocation_document,
+            {
+                "valid_after_ms": now_ms,
+                "reset_pending": True,
+                "reset_operation_id": operation_id,
+                "reset_operation_started_at_ms": now_ms,
+            },
+        )
+        return True
+
+    return _run_firestore_transaction(firestore_client, claim)
+
+
+def _verify_password_reset_session_lock(
+    firestore_client,
+    revocation_document,
+    operation_id,
+):
+    def verify(transaction):
+        snapshot = revocation_document.get(transaction=transaction)
+        current = snapshot.to_dict() if snapshot.exists else {}
+        return (
+            current.get("reset_operation_id") == operation_id
+            and current.get("reset_pending") is True
+        )
+
+    return _run_firestore_transaction(firestore_client, verify)
+
+
+def _finalize_password_reset_session_revocation(
+    firestore_client,
+    revocation_document,
+    operation_id,
+    valid_after_ms,
+):
+    def finalize(transaction):
+        snapshot = revocation_document.get(transaction=transaction)
+        current = snapshot.to_dict() if snapshot.exists else {}
+        if (
+            current.get("reset_operation_id") != operation_id
+            or current.get("reset_pending") is not True
+        ):
+            return False
+        transaction.set(
+            revocation_document,
+            {
+                "valid_after_ms": valid_after_ms,
+                "reset_pending": False,
+                "reset_operation_id": None,
+                "reset_operation_started_at_ms": None,
+            },
+        )
+        return True
+
+    return _run_firestore_transaction(firestore_client, finalize)
+
+
+def _release_password_reset_session_lock(
+    firestore_client,
+    revocation_document,
+    operation_id,
+):
+    def release(transaction):
+        snapshot = revocation_document.get(transaction=transaction)
+        current = snapshot.to_dict() if snapshot.exists else {}
+        if (
+            current.get("reset_operation_id") != operation_id
+            or current.get("reset_pending") is not True
+        ):
+            return False
+        transaction.update(
+            revocation_document,
+            {
+                "reset_operation_id": None,
+                "reset_operation_started_at_ms": None,
+            },
+        )
+        return True
+
+    return _run_firestore_transaction(firestore_client, release)
 
 
 @app.get("/")

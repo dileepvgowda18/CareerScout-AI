@@ -1128,6 +1128,7 @@ h2 { margin-bottom: 0; font: 600 31px/1.2 'Manrope', sans-serif; letter-spacing:
 .auth-success { margin: 0; padding: 10px 12px; border-left: 3px solid #6d9275; background: #edf3e8; color: #315a42; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
 .verification-actions { display: grid; gap: 8px; }
 .verification-actions .button { width: 100%; cursor: pointer; }
+.verification-code-input { text-align: center; font-variant-numeric: tabular-nums; letter-spacing: 0.35em; }
 .verification-check { min-height: 38px; border: 0; background: transparent; color: var(--green); cursor: pointer; font: 700 11px 'DM Sans', sans-serif; }
 .verification-check:hover { text-decoration: underline; }
 .verification-actions button:disabled { cursor: wait; opacity: 0.65; }
@@ -1139,6 +1140,8 @@ h2 { margin-bottom: 0; font: 600 31px/1.2 'Manrope', sans-serif; letter-spacing:
 .auth-switch { margin: 22px 0 0; color: var(--muted); text-align: center; font-size: 11px; }
 .auth-switch button { padding: 3px; border: 0; background: transparent; color: var(--green); cursor: pointer; font: 700 11px 'DM Sans', sans-serif; }
 .auth-switch button:disabled { cursor: wait; opacity: 0.65; }
+.password-reset-flow--embedded { width: 100%; margin: 0; padding: 0; }
+.password-reset-flow--embedded .auth-panel { padding: 0; border: 0; background: transparent; box-shadow: none; animation: none; }
 
 @keyframes arrive { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes status-pulse { 50% { opacity: 0.35; } }

@@ -18,6 +18,16 @@ class RequestAndResponseSizeLimitTests(unittest.TestCase):
     def setUp(self):
         main.rate_limiter._memory_events.clear()
         self.client = TestClient(main.app)
+        revocation = MagicMock(exists=False)
+        firestore_client = MagicMock()
+        firestore_client.collection.return_value.document.return_value.get.return_value = revocation
+        firestore_client_patch = patch.object(
+            main.firebase_admin.firestore,
+            "client",
+            return_value=firestore_client,
+        )
+        firestore_client_patch.start()
+        self.addCleanup(firestore_client_patch.stop)
 
     def youtube_dependencies(self, response, **environment):
         return (

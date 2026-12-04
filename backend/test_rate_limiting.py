@@ -6,6 +6,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from fastapi.testclient import TestClient
+from fastapi import HTTPException
 
 os.environ["CAREERSCOUT_ENV"] = "test"
 os.environ["RATE_LIMIT_STORAGE"] = "memory"
@@ -17,6 +18,7 @@ from rate_limiting import (
     RateLimiter,
     resolve_client_ip,
 )
+from email_otp import OtpPurpose
 
 
 class RateLimitingTests(unittest.TestCase):
@@ -106,12 +108,16 @@ class RateLimitingTests(unittest.TestCase):
                 "firebase": {"sign_in_provider": "password"},
             }
 
+        revocation = MagicMock(exists=False)
+        firestore_client = MagicMock()
+        firestore_client.collection.return_value.document.return_value.get.return_value = revocation
         with (
             patch.object(main.rate_limit_config, "learning_user_limit", 1),
             patch.object(main.rate_limit_config, "learning_user_window_seconds", 60),
             patch.dict(os.environ, {"YOUTUBE_API_KEY": "test-key"}),
             patch.object(main, "get_firebase_admin_app", return_value=MagicMock(project_id="test")),
             patch.object(main.firebase_auth, "verify_id_token", side_effect=verify) as verify_token,
+            patch.object(main.firebase_admin.firestore, "client", return_value=firestore_client),
             patch.object(main, "urlopen", return_value=self.youtube_response()),
         ):
             first_user = self.client.get(
@@ -132,7 +138,7 @@ class RateLimitingTests(unittest.TestCase):
         self.assertGreaterEqual(int(same_user.headers["Retry-After"]), 1)
         self.assertEqual(other_user.status_code, 200)
         self.assertEqual(verify_token.call_count, 3)
-        self.assertTrue(all(call.kwargs["check_revoked"] is False for call in verify_token.call_args_list))
+        self.assertTrue(all(call.kwargs["check_revoked"] is True for call in verify_token.call_args_list))
 
     def test_learning_resources_still_rejects_unverified_non_google_users(self):
         decoded_token = {
@@ -153,6 +159,116 @@ class RateLimitingTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 403)
         youtube_request.assert_not_called()
+
+    def test_otp_send_resend_and_verify_have_independent_limits(self):
+        request = main.FastAPIRequest(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/auth/registration/otp/send",
+                "headers": [],
+                "client": ("198.51.100.20", 443),
+            }
+        )
+        service = MagicMock()
+        service.rate_limit_subject.side_effect = lambda value: f"hashed:{value}"
+        main.rate_limiter._memory_events.clear()
+
+        with (
+            patch.object(main.rate_limit_config, "otp_send_limit", 1),
+            patch.object(main.rate_limit_config, "otp_resend_limit", 1),
+            patch.object(main.rate_limit_config, "otp_verify_limit", 1),
+        ):
+            asyncio.run(
+                main._enforce_otp_rate_limit(
+                    request, service, OtpPurpose.REGISTRATION, "send", "uid-1"
+                )
+            )
+            with self.assertRaises(HTTPException) as limited_send:
+                asyncio.run(
+                    main._enforce_otp_rate_limit(
+                        request, service, OtpPurpose.REGISTRATION, "send", "uid-1"
+                    )
+                )
+            asyncio.run(
+                main._enforce_otp_rate_limit(
+                    request, service, OtpPurpose.REGISTRATION, "resend", "uid-1"
+                )
+            )
+            asyncio.run(
+                main._enforce_otp_rate_limit(
+                    request, service, OtpPurpose.REGISTRATION, "verify", "uid-1"
+                )
+            )
+
+        self.assertEqual(limited_send.exception.status_code, 429)
+        used_scopes = {key.split(":")[2] for key in main.rate_limiter._memory_events}
+        self.assertEqual(
+            used_scopes,
+            {
+                "email-otp-registration-send-account",
+                "email-otp-registration-send-ip",
+                "email-otp-registration-resend-account",
+                "email-otp-registration-resend-ip",
+                "email-otp-registration-verify-account",
+                "email-otp-registration-verify-ip",
+            },
+        )
+
+    def test_otp_rate_limit_storage_failure_fails_closed(self):
+        request = main.FastAPIRequest(
+            {
+                "type": "http",
+                "method": "POST",
+                "path": "/api/auth/password-reset/otp/send",
+                "headers": [],
+                "client": ("198.51.100.21", 443),
+            }
+        )
+        service = MagicMock()
+        service.rate_limit_subject.return_value = "hashed-email"
+
+        async def unavailable(*_args, **_kwargs):
+            raise RateLimitStorageError("unavailable")
+
+        with patch.object(main.rate_limiter, "check", side_effect=unavailable):
+            with self.assertRaises(HTTPException) as raised:
+                asyncio.run(
+                    main._enforce_otp_rate_limit(
+                        request,
+                        service,
+                        OtpPurpose.PASSWORD_RESET,
+                        "send",
+                        "person@example.test",
+                    )
+                )
+
+        self.assertEqual(raised.exception.status_code, 503)
+
+    def test_otp_rate_limits_have_independent_environment_settings(self):
+        config = RateLimitConfig.from_environment(
+            {
+                "CAREERSCOUT_ENV": "test",
+                "CAREERSCOUT_OTP_SEND_RATE_LIMIT": "2",
+                "CAREERSCOUT_OTP_SEND_RATE_WINDOW_SECONDS": "180",
+                "CAREERSCOUT_OTP_RESEND_RATE_LIMIT": "4",
+                "CAREERSCOUT_OTP_RESEND_RATE_WINDOW_SECONDS": "300",
+                "CAREERSCOUT_OTP_VERIFY_RATE_LIMIT": "6",
+                "CAREERSCOUT_OTP_VERIFY_RATE_WINDOW_SECONDS": "90",
+            }
+        )
+
+        self.assertEqual(
+            (
+                config.otp_send_limit,
+                config.otp_send_window_seconds,
+                config.otp_resend_limit,
+                config.otp_resend_window_seconds,
+                config.otp_verify_limit,
+                config.otp_verify_window_seconds,
+            ),
+            (2, 180, 4, 300, 6, 90),
+        )
 
     def test_production_requires_redis_and_never_uses_memory_fallback(self):
         with self.assertRaisesRegex(ValueError, "not allowed in production"):

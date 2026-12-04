@@ -15,6 +15,7 @@ import {
   getDocs,
   setDoc,
   Timestamp,
+  updateDoc,
 } from 'firebase/firestore';
 import {
   deleteObject,
@@ -78,7 +79,13 @@ async function createAndSignInTestAccount(label) {
   assert.equal(signedIn.localId, created.localId);
   assert.equal(signedIn.email, email);
   assert.ok(signedIn.idToken);
-  return { uid: signedIn.localId, email, idToken: signedIn.idToken };
+  return { uid: signedIn.localId, email, password, idToken: signedIn.idToken };
+}
+
+function tokenAuthTime(idToken) {
+  const encodedPayload = idToken.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+  const payload = JSON.parse(Buffer.from(encodedPayload, 'base64').toString('utf8'));
+  return payload.auth_time;
 }
 
 function firestoreFor(user, claims = {}) {
@@ -154,6 +161,150 @@ test('Firestore data is isolated by user and rejects unauthenticated or unverifi
   }).firestore();
   await assertFails(getDoc(doc(unverified, 'users', owner.uid, 'profile', 'profile')));
   await assertFails(getDoc(doc(testEnvironment.unauthenticatedContext().firestore(), 'users', owner.uid, 'profile', 'profile')));
+});
+
+test('Firestore rejects sessions authenticated before and during a password reset', async () => {
+  const validAfterMs = 2_000_000;
+  const finalValidAfterMs = 2_005_000;
+  const revocationPath = doc(testEnvironment.unauthenticatedContext().firestore(),
+    'auth_session_revocations',
+    owner.uid,
+  );
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', owner.uid),
+      { valid_after_ms: validAfterMs, reset_pending: true },
+    );
+  });
+
+  const profilePath = ['users', owner.uid, 'profile', 'profile'];
+  const duringResetSession = firestoreFor(owner, { auth_time: 2_001 });
+  await assertFails(getDoc(doc(duringResetSession, ...profilePath)));
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', owner.uid),
+      { valid_after_ms: finalValidAfterMs, reset_pending: false },
+    );
+  });
+
+  const oldSession = firestoreFor(owner, { auth_time: 2_000 });
+  const currentSession = firestoreFor(owner, { auth_time: 2_001 });
+  await assertFails(getDoc(doc(oldSession, ...profilePath)));
+  await assertFails(getDoc(doc(currentSession, ...profilePath)));
+  const postResetSession = firestoreFor(owner, { auth_time: 2_006 });
+  await assertSucceeds(getDoc(doc(postResetSession, ...profilePath)));
+  await assertFails(getDoc(revocationPath));
+  await assertFails(updateDoc(revocationPath, { valid_after_ms: validAfterMs + 1 }));
+  await assertFails(deleteDoc(revocationPath));
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await deleteDoc(doc(context.firestore(), 'auth_session_revocations', owner.uid));
+  });
+  await assertFails(setDoc(
+    doc(currentSession, 'auth_session_revocations', owner.uid),
+    { valid_after_ms: validAfterMs, reset_pending: false },
+  ));
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', otherUser.uid),
+      { reset_pending: false },
+    );
+  });
+  const sessionWithMissingCutoff = firestoreFor(otherUser, { auth_time: 9_999 });
+  await assertFails(getDoc(doc(sessionWithMissingCutoff, 'users', otherUser.uid, 'profile', 'profile')));
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', otherUser.uid),
+      { valid_after_ms: 'malformed', reset_pending: false },
+    );
+  });
+  const sessionWithMalformedCutoff = firestoreFor(otherUser, { auth_time: 9_999 });
+  await assertFails(getDoc(doc(sessionWithMalformedCutoff, 'users', otherUser.uid, 'profile', 'profile')));
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', otherUser.uid),
+      { valid_after: 2_000 },
+    );
+  });
+  const legacySession = firestoreFor(otherUser, { auth_time: 2_001 });
+  await assertSucceeds(getDoc(doc(legacySession, 'users', otherUser.uid, 'profile', 'profile')));
+});
+
+test('a concurrent sign-in with the old password stays blocked during reset and after finalization', async () => {
+  const account = await createAndSignInTestAccount('reset-race');
+  const newPassword = `Reset-${randomUUID()}-9b`;
+  const pendingCutoff = Math.floor(Date.now() / 1000) * 1000;
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'users', account.uid, 'profile', 'profile'),
+      { username: 'reset_race_test' },
+    );
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', account.uid),
+      { valid_after_ms: pendingCutoff, reset_pending: true },
+    );
+  });
+
+  const concurrentOldPasswordSignIn = await authRequest('accounts:signInWithPassword', {
+    email: account.email,
+    password: account.password,
+    returnSecureToken: true,
+  });
+  const oldAuthTime = tokenAuthTime(concurrentOldPasswordSignIn.idToken);
+  const duringResetSession = firestoreFor(account, { auth_time: oldAuthTime });
+  await assertFails(getDoc(doc(duringResetSession, 'users', account.uid, 'profile', 'profile')));
+
+  await authRequest('accounts:update', {
+    idToken: concurrentOldPasswordSignIn.idToken,
+    password: newPassword,
+    returnSecureToken: true,
+  });
+  const oldPasswordResponse = await fetch(
+    `${emulatorHttp(emulatorHosts.auth)}/identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=fake-api-key`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: account.email,
+        password: account.password,
+        returnSecureToken: true,
+      }),
+    },
+  );
+  assert.equal(oldPasswordResponse.ok, false);
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(
+      doc(context.firestore(), 'auth_session_revocations', account.uid),
+      { valid_after_ms: oldAuthTime * 1000, reset_pending: false },
+    );
+  });
+  await assertFails(getDoc(doc(firestoreFor(account, { auth_time: oldAuthTime }),
+    'users', account.uid, 'profile', 'profile')));
+
+  let newPasswordSignIn;
+  for (let attempt = 0; attempt < 5; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    newPasswordSignIn = await authRequest('accounts:signInWithPassword', {
+      email: account.email,
+      password: newPassword,
+      returnSecureToken: true,
+    });
+    if (tokenAuthTime(newPasswordSignIn.idToken) > oldAuthTime) break;
+  }
+  const newAuthTime = tokenAuthTime(newPasswordSignIn.idToken);
+  assert.ok(newAuthTime > oldAuthTime);
+  await assertSucceeds(getDoc(doc(
+    firestoreFor(account, { auth_time: newAuthTime }),
+    'users',
+    account.uid,
+    'profile',
+    'profile',
+  )));
 });
 
 test('application tracker documents persist while enforcing the existing schema', async () => {

@@ -1,0 +1,105 @@
+.auth-panel.auth-panel--otp {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding: clamp(24px, 5vw, 42px);
+  border: 1px solid rgb(148 163 184 / 22%);
+  border-radius: 22px;
+  background:
+    radial-gradient(ellipse at 92% 0%, rgb(91 74 188 / 25%), transparent 42%),
+    linear-gradient(145deg, #15192a 0%, #101522 58%, #111a28 100%);
+  box-shadow: 0 28px 80px rgb(9 12 28 / 30%), inset 0 1px 0 rgb(255 255 255 / 5%);
+  color: #eef0fb;
+}
+
+.password-reset-flow--embedded .auth-panel.auth-panel--otp {
+  padding: clamp(22px, 4vw, 34px);
+  border: 1px solid rgb(148 163 184 / 22%);
+  background:
+    radial-gradient(ellipse at 92% 0%, rgb(91 74 188 / 25%), transparent 42%),
+    linear-gradient(145deg, #15192a 0%, #101522 58%, #111a28 100%);
+  box-shadow: 0 20px 48px rgb(9 12 28 / 18%), inset 0 1px 0 rgb(255 255 255 / 5%);
+}
+
+.auth-panel--otp .auth-heading { margin-bottom: 30px; }
+.auth-panel--otp .auth-heading .eyebrow { color: #b7c1dc; font-size: 10px; letter-spacing: .13em; text-transform: uppercase; }
+.auth-panel--otp .auth-heading .eyebrow-dot { background: #8d7cff; box-shadow: 0 0 14px rgb(141 124 255 / 72%); }
+.auth-panel--otp .auth-heading h1 { margin-bottom: 11px; color: #f7f7ff; font-size: clamp(27px, 4vw, 34px); letter-spacing: -.035em; }
+.auth-panel--otp .auth-heading > p:last-child { max-width: 440px; color: #aeb8ce; font-size: 13px; line-height: 1.7; }
+
+.otp-security-icon {
+  width: 52px;
+  height: 52px;
+  margin-bottom: 21px;
+  display: grid;
+  place-items: center;
+  border: 1px solid rgb(159 145 255 / 32%);
+  border-radius: 16px;
+  background: linear-gradient(145deg, rgb(111 91 220 / 24%), rgb(59 114 207 / 13%));
+  box-shadow: 0 8px 26px rgb(74 72 182 / 17%);
+  color: #b9b0ff;
+}
+
+.otp-security-icon svg { width: 27px; height: 27px; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.6; }
+.otp-code-field { min-width: 0; margin: 0; padding: 0; border: 0; }
+.otp-code-field legend { margin-bottom: 12px; padding: 0; color: #c7cee1; font: 650 12px 'DM Sans', sans-serif; }
+.otp-digit-row { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: clamp(7px, 1.8vw, 12px); }
+
+.otp-digit-input {
+  width: 100%;
+  min-width: 0;
+  aspect-ratio: 1;
+  max-height: 66px;
+  padding: 0;
+  border: 1px solid rgb(149 164 195 / 28%);
+  border-radius: 14px;
+  background: rgb(255 255 255 / 4%);
+  color: #f5f4ff;
+  caret-color: #9c8cff;
+  font: 750 clamp(20px, 4vw, 27px) 'Manrope', sans-serif;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.otp-digit-input:hover { border-color: rgb(157 143 255 / 62%); background: rgb(255 255 255 / 6%); }
+.otp-digit-input:focus-visible { border-color: #9b8cff; outline: none; background: rgb(127 108 255 / 10%); box-shadow: 0 0 0 3px rgb(130 111 255 / 19%), 0 0 22px rgb(92 106 255 / 22%); transform: translateY(-2px); }
+.otp-digit-input[aria-invalid="true"] { border-color: #ed8f9c; }
+.otp-code-field:disabled .otp-digit-input { cursor: wait; opacity: .65; }
+.otp-code-hint { margin-top: 9px; display: block; color: #8793ad; font-size: 10px; line-height: 1.5; }
+
+.otp-feedback { margin: 0; padding: 12px 14px; display: flex; align-items: flex-start; gap: 10px; border: 1px solid transparent; border-radius: 12px; font-size: 12px; line-height: 1.55; overflow-wrap: anywhere; }
+.otp-feedback > span { width: 19px; height: 19px; flex: 0 0 19px; display: grid; place-items: center; border-radius: 50%; font-size: 11px; font-weight: 800; }
+.otp-feedback--success { border-color: rgb(74 190 145 / 24%); background: rgb(42 152 114 / 11%); color: #b6eed8; }
+.otp-feedback--success > span { background: rgb(74 190 145 / 18%); color: #78dbb1; }
+.otp-feedback--error { border-color: rgb(244 132 151 / 28%); background: rgb(193 68 94 / 12%); color: #ffc0ca; }
+.otp-feedback--error > span { background: rgb(244 132 151 / 17%); color: #ff9eae; }
+
+.otp-cooldown { display: grid; gap: 8px; }
+.otp-cooldown-label { margin: 0; display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #a8b2c8; font-size: 11px; }
+.otp-cooldown-label strong { color: #d3cbff; font-variant-numeric: tabular-nums; }
+.otp-cooldown-track { height: 4px; overflow: hidden; border-radius: 99px; background: rgb(165 177 208 / 15%); }
+.otp-cooldown-track > span { height: 100%; display: block; border-radius: inherit; background: linear-gradient(90deg, #8b74f5, #55a7e8); box-shadow: 0 0 12px rgb(113 123 255 / 45%); transition: width 250ms linear; }
+
+.auth-panel--otp .auth-submit { min-height: 48px; border: 1px solid rgb(173 160 255 / 28%); border-radius: 12px; background: linear-gradient(105deg, #7157d8, #426bd0); box-shadow: 0 10px 24px rgb(72 81 190 / 22%); color: #fff; font-size: 12px; font-weight: 750; transition: filter 160ms ease, transform 160ms ease, box-shadow 160ms ease; }
+.auth-panel--otp .auth-submit:hover:not(:disabled) { box-shadow: 0 13px 28px rgb(72 81 190 / 30%); filter: brightness(1.08); transform: translateY(-1px); }
+.auth-panel--otp .verification-actions .button-secondary { min-height: 44px; border: 1px solid rgb(151 165 195 / 25%); border-radius: 11px; background: rgb(255 255 255 / 4%); color: #d3daeb; font-size: 11px; transition: border-color 160ms ease, background 160ms ease; }
+.auth-panel--otp .verification-actions .button-secondary:hover:not(:disabled) { border-color: rgb(157 143 255 / 60%); background: rgb(127 108 255 / 9%); }
+.auth-panel--otp .verification-check { min-height: 34px; color: #b7b0ff; font-size: 11px; }
+.auth-panel--otp .auth-divider { color: #8893aa; }
+.auth-panel--otp .auth-divider::before, .auth-panel--otp .auth-divider::after { background: rgb(149 164 195 / 18%); }
+.auth-panel--otp .google-signin { min-height: 44px; border-color: rgb(151 165 195 / 25%); border-radius: 11px; background: rgb(255 255 255 / 4%); color: #e2e7f2; }
+.auth-panel--otp .google-signin:hover:not(:disabled) { background: rgb(255 255 255 / 8%); }
+
+@media (max-width: 560px) {
+  .auth-panel.auth-panel--otp, .password-reset-flow--embedded .auth-panel.auth-panel--otp { padding: 25px 18px; border-radius: 18px; }
+  .auth-panel--otp .auth-heading { margin-bottom: 24px; }
+  .otp-security-icon { width: 46px; height: 46px; margin-bottom: 17px; border-radius: 14px; }
+  .otp-digit-row { gap: 7px; }
+  .otp-digit-input { border-radius: 10px; font-size: 21px; }
+}
+
+@media (max-width: 350px) {
+  .auth-panel.auth-panel--otp, .password-reset-flow--embedded .auth-panel.auth-panel--otp { padding-right: 14px; padding-left: 14px; }
+  .otp-digit-row { gap: 5px; }
+}

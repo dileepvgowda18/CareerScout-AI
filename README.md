@@ -313,7 +313,7 @@ The status below describes the current implementation, not a guarantee of accura
 
 The React client communicates directly with Firebase for user authentication and user-scoped Firestore and Storage operations. Firebase AI Logic requests also originate in the client.
 
-FastAPI aggregates job-provider responses and proxies YouTube search. Firebase Admin is used by the learning-resource route to verify Firebase ID tokens; the backend does not read or write user Firestore documents.
+FastAPI aggregates job-provider responses and proxies YouTube search. Firebase Admin verifies protected API tokens and uses Firestore server-side for OTP challenges, reset grants, and password-reset session-revocation state; the backend does not read or write user-scoped Firestore documents.
 
 ```mermaid
 flowchart LR
@@ -896,7 +896,7 @@ The tracked `frontend/.env.emulator.example` contains fake Firebase client value
 
 | Variable | Purpose | Required / Optional |
 | --- | --- | --- |
-| `FIREBASE_PROJECT_ID` | Firebase Admin token-verification project. | Required for protected Learning Resources API |
+| `FIREBASE_PROJECT_ID` | Firebase Admin token-verification and Firestore project. | Required for Learning Resources and email OTP routes |
 | `YOUTUBE_API_KEY` | YouTube Data API v3 access. | Optional for API startup; required for video search |
 | `GOOGLE_APPLICATION_CREDENTIALS` | Google Auth path to a service-account JSON file for ADC. | Optional when other ADC is configured |
 | `COMPANY_JOB_BOARDS_JSON` | Company profiles and board identifiers for Greenhouse, Lever, or Ashby. | Optional; no boards are configured by default |
@@ -911,6 +911,16 @@ The tracked `frontend/.env.emulator.example` contains fake Firebase client value
 | `CAREERSCOUT_JOB_DISCOVERY_STALE_CACHE_MAX_AGE_SECONDS` | Maximum age for cached provider listings served after a refresh fails. | Optional; defaults to 86,400 seconds (24 hours) |
 | `CAREERSCOUT_LEARNING_RATE_LIMIT` | Learning-resource requests allowed per authenticated Firebase user in the configured window. | Optional; defaults to 30 |
 | `CAREERSCOUT_LEARNING_RATE_WINDOW_SECONDS` | Learning-resource rate-limit window in seconds. | Optional; defaults to 60 |
+| `CAREERSCOUT_OTP_HMAC_SECRET` | Server-only HMAC key used to hash OTPs and reset grants. Configure at least 32 random bytes. | Required for email OTP flows |
+| `BREVO_API_KEY` | Server-side Brevo transactional email API key. | Required for email OTP delivery |
+| `BREVO_SENDER_EMAIL` | Verified sender email used by Brevo. | Required for email OTP delivery |
+| `BREVO_SENDER_NAME` | Sender display name used by Brevo. | Required for email OTP delivery |
+| `CAREERSCOUT_OTP_SEND_RATE_LIMIT` | Initial OTP requests allowed per account/email and resolved client IP. | Optional; defaults to 5 |
+| `CAREERSCOUT_OTP_SEND_RATE_WINDOW_SECONDS` | Initial OTP request limit window in seconds. | Optional; defaults to 3,600 |
+| `CAREERSCOUT_OTP_RESEND_RATE_LIMIT` | OTP resends allowed per account/email and resolved client IP. | Optional; defaults to 5 |
+| `CAREERSCOUT_OTP_RESEND_RATE_WINDOW_SECONDS` | OTP resend limit window in seconds. | Optional; defaults to 3,600 |
+| `CAREERSCOUT_OTP_VERIFY_RATE_LIMIT` | OTP verification requests allowed per account/email and resolved client IP. | Optional; defaults to 10 |
+| `CAREERSCOUT_OTP_VERIFY_RATE_WINDOW_SECONDS` | OTP verification limit window in seconds. | Optional; defaults to 60 |
 | `CAREERSCOUT_PROVIDER_MAX_CONCURRENT` | Maximum provider calls active across all instances when using Redis coordination (1–256). All instances must use the same value. | Optional; defaults to 8 |
 | `CAREERSCOUT_PROVIDER_WORKERS` | Per-instance provider worker thread count (1–64). | Optional; defaults to 7 |
 | `CAREERSCOUT_PROVIDER_MAX_PENDING` | Per-instance bound on provider tasks queued in addition to active worker threads (1–512). | Optional; defaults to 21 |
@@ -977,6 +987,13 @@ Local base URL: `http://127.0.0.1:8000`. FastAPI interactive documentation is av
 | `GET` | `/api/job-discovery` | Search provider listings. | Query parameters described below. | None at API layer. |
 | `POST` | `/api/job-discovery` | Search provider listings using JSON filters. | `JobDiscoverySearchRequest` JSON body. | None at API layer. |
 | `GET` | `/api/learning-resources` | Search YouTube videos for a skill. | `skill`, `language`, optional `pageToken`. | Firebase ID token; verified email or Google provider. |
+| `POST` | `/api/auth/registration/otp/send` | Send a registration verification code. | None. | Firebase ID token for an email/password account; email may be unverified. |
+| `POST` | `/api/auth/registration/otp/resend` | Resend a registration verification code after the cooldown. | None. | Firebase ID token for the same account. |
+| `POST` | `/api/auth/registration/otp/verify` | Verify registration email. | `{"code":"six-digits"}` | Firebase ID token for the same account. |
+| `POST` | `/api/auth/password-reset/otp/send` | Request a password-reset code. | `{"email":"..."}` | None; response does not disclose whether the account exists. |
+| `POST` | `/api/auth/password-reset/otp/resend` | Request a replacement password-reset code. | `{"email":"..."}` | None; response does not disclose whether the account exists. |
+| `POST` | `/api/auth/password-reset/otp/verify` | Verify a reset code and receive a short-lived reset grant. | `{"email":"...","code":"six-digits"}` | None; no account identifier is returned. |
+| `POST` | `/api/auth/password-reset/complete` | Set a new password using a reset grant. | `{"resetGrant":"...","newPassword":"..."}` | Single-use reset grant from the verification endpoint. |
 
 ### 14.1 Job Discovery Request
 
@@ -1007,6 +1024,10 @@ The response contains `jobs`, `fetchedAt`, `cached`, source names, provider stat
 `GET /api/learning-resources?skill=Python&language=en` requires an `Authorization: Bearer <Firebase-ID-token>` header. Supported language codes are `en`, `kn`, `hi`, `te`, `ta`, `ml`, `mr`, and `bn`.
 
 The response contains up to 10 `videos` and an optional `nextPageToken`. `YOUTUBE_API_KEY` must be configured on the backend. Invalid language codes return HTTP 422; missing API configuration returns HTTP 503.
+
+Registration and password-reset OTPs are six digits and expire after five minutes. A challenge permits at most five incorrect attempts, and resends have a 60-second cooldown. The backend stores only HMAC-protected values in server-only Firestore collections; the reset grant is short-lived and single-use. Password-reset send and resend requests return the same generic response and perform account lookup and delivery in a post-response background task to reduce account-enumeration timing differences. Configure `CAREERSCOUT_OTP_HMAC_SECRET` with at least 32 random bytes and configure the three Brevo variables in `backend\.env`. Never commit these values or print them in logs. Firestore rules remain unchanged; OTP records must not be readable or writable from the frontend.
+
+Password-reset ownership locks do not expire automatically. If a backend process is terminated mid-reset, or a request fails after a Firebase Auth mutation was attempted, the account remains blocked from protected Firestore and backend API access. Recovery requires an operator to verify that every backend instance has stopped or drained, no reset request is running, and any in-flight Firebase Auth request has settled. Only then may the operator clear `reset_operation_id` and `reset_operation_started_at_ms` for that account; leave `reset_pending` enabled and preserve `valid_after_ms`. The user can then request a new OTP and complete a reset. Never clear `reset_pending` or the cutoff manually, and never release an ownership lock while a process or Firebase Auth request could still complete.
 
 ## 15. Testing and Validation
 
@@ -1058,6 +1079,28 @@ Backend tests are unit/API tests; upstream providers, Redis failures, and Fireba
 git diff --check
 ```
 
+### Email OTP Firestore Admin SDK integration tests
+
+The OTP unit tests run as part of `python -m unittest discover -v` and use a fake store, fixed clock, deterministic test codes, and stub email sender. The separate Admin SDK integration tests connect only to the loopback Firestore Emulator with anonymous credentials and the demo project; they do not use production credentials or send email.
+
+Start the existing emulators in a separate CMD terminal:
+
+```cmd
+cd /d "PROJECT_PATH\frontend"
+npm run emulators:start
+```
+
+In another CMD terminal, run the Admin SDK integration tests:
+
+```cmd
+cd /d "PROJECT_PATH\backend"
+.venv\Scripts\activate
+set FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
+python -m unittest firestore_otp_emulator_tests -v
+```
+
+The integration test module is intentionally excluded from default unit-test discovery. Stop the emulator with `Ctrl+C` in its terminal.
+
 ### GitHub Actions CI
 
 The `.github/workflows/ci.yml` workflow runs on pull requests targeting `main` and pushes to any branch. It runs frontend tests/build/bundle budgets, the backend `unittest` suite, Firebase Auth/Firestore/Storage emulator integration tests, and Playwright browser and accessibility tests. The browser job installs Chromium and its Linux dependencies; failed runs upload the Playwright HTML report, traces, and failure screenshots. A final Actions summary lists each validation job's result.
@@ -1070,7 +1113,8 @@ To run the same validation locally, use `npm ci` followed by `npm test`, `npm ru
 
 - Frontend protected pages require a verified email or Google sign-in.
 - Firestore and Storage client access is governed by the checked-in rules and scoped to the verified owner.
-- The backend Learning Resources endpoint verifies Firebase ID tokens with Firebase Admin and requires verified email or Google sign-in.
+- Protected backend endpoints verify Firebase ID tokens with Firebase Admin, require verified email or Google sign-in, and fail closed while a password reset is pending or Firestore session state is unavailable.
+- Registration email verification and password reset use server-side OTP challenges and a single-use reset grant; Firestore client rules do not grant access to OTP collections.
 - Job Discovery API endpoints are unauthenticated at the API layer. The UI gates access, but deployments should treat these routes as public.
 - YouTube API credentials and Firebase Admin credentials belong in the backend environment, not the frontend build.
 - Firebase Web app configuration and the App Check site key are public client values; `VITE_` values are shipped to the browser.
