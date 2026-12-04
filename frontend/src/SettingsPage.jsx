@@ -4,7 +4,6 @@ import {
   reload,
   reauthenticateWithCredential,
   sendEmailVerification,
-  sendPasswordResetEmail,
   updatePassword,
   updateProfile,
 } from 'firebase/auth';
@@ -12,6 +11,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
 import { hasPasswordProvider, isValidUsername } from './settingsUtils.js';
+import PasswordResetOtpFlow from './PasswordResetOtpFlow.jsx';
 
 function getProviderName(user) {
   const providers = new Set(user?.providerData?.map((provider) => provider.providerId) || []);
@@ -60,10 +60,6 @@ function getAccountActionError(error) {
   }
 }
 
-function getResetPasswordSuccessMessage(email) {
-  return `If an account can receive password reset email at ${email}, instructions will arrive shortly. Check your inbox and spam folder.`;
-}
-
 function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange, onLogout, logoutPending }) {
   const [usernameDraft, setUsernameDraft] = useState(username || '');
   const [usernamePending, setUsernamePending] = useState(false);
@@ -76,8 +72,7 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
   const [confirmPassword, setConfirmPassword] = useState('');
   const [passwordPending, setPasswordPending] = useState(false);
   const [passwordFeedback, setPasswordFeedback] = useState({ type: '', message: '' });
-  const [resetPending, setResetPending] = useState(false);
-  const [resetFeedback, setResetFeedback] = useState({ type: '', message: '' });
+  const [showPasswordReset, setShowPasswordReset] = useState(false);
 
   useEffect(() => {
     setUsernameDraft(username || '');
@@ -87,36 +82,13 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
   useEffect(() => {
     setEmailVerified(Boolean(user?.emailVerified));
     setVerificationFeedback({ type: '', message: '' });
-    setResetFeedback({ type: '', message: '' });
+    setShowPasswordReset(false);
   }, [user?.uid, user?.emailVerified]);
 
   function getCurrentAccount() {
     const currentUser = auth?.currentUser;
     if (!currentUser || currentUser.uid !== user?.uid) return null;
     return currentUser;
-  }
-
-  async function sendPasswordReset() {
-    setResetFeedback({ type: '', message: '' });
-    const currentUser = getCurrentAccount();
-    if (!currentUser || !currentUser.email || !hasPasswordProvider(currentUser)) {
-      setResetFeedback({ type: 'error', message: 'A linked email/password account could not be verified. Sign in again and retry.' });
-      return;
-    }
-
-    setResetPending(true);
-    try {
-      await sendPasswordResetEmail(auth, currentUser.email);
-      setResetFeedback({ type: 'success', message: getResetPasswordSuccessMessage(currentUser.email) });
-    } catch (error) {
-      if (error?.code === 'auth/user-not-found') {
-        setResetFeedback({ type: 'success', message: getResetPasswordSuccessMessage(currentUser.email) });
-      } else {
-        setResetFeedback({ type: 'error', message: getAccountActionError(error) });
-      }
-    } finally {
-      setResetPending(false);
-    }
   }
 
   async function resendVerificationEmail() {
@@ -335,32 +307,50 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
           <p>Change the password linked to your sign-in method.</p>
         </div>
         {passwordProviderAvailable ? (
-          <form className="settings-form" onSubmit={changePassword} noValidate>
-            <label className="form-field" htmlFor="current-password">
-              <span>Current password</span>
-              <input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
-            </label>
-            <button className="verification-check" type="button" onClick={sendPasswordReset} disabled={resetPending}>
-              {resetPending ? 'Sending reset email...' : 'Forgot password?'}
-            </button>
-            {resetFeedback.message && (
-              <p className={`settings-feedback settings-feedback--${resetFeedback.type}`} role={resetFeedback.type === 'error' ? 'alert' : 'status'}>
-                {resetFeedback.message}
-              </p>
-            )}
-            <label className="form-field" htmlFor="new-password">
-              <span>New password</span>
-              <input id="new-password" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
-            </label>
-            <label className="form-field" htmlFor="confirm-password">
-              <span>Confirm new password</span>
-              <input id="confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
-            </label>
-            {passwordFeedback.message && <p className={`settings-feedback settings-feedback--${passwordFeedback.type}`} role={passwordFeedback.type === 'error' ? 'alert' : 'status'}>{passwordFeedback.message}</p>}
-            <button className="button button-primary" type="submit" disabled={passwordPending}>
-              {passwordPending ? 'Changing password...' : 'Change password'}
-            </button>
-          </form>
+          showPasswordReset ? (
+            <PasswordResetOtpFlow
+              embedded
+              initialEmail={user?.email || ''}
+              onExit={() => setShowPasswordReset(false)}
+              exitLabel="Back to password settings"
+              successExitLabel="Return to Settings"
+            />
+          ) : (
+            <>
+              <form className="settings-form" onSubmit={changePassword} noValidate>
+                <label className="form-field" htmlFor="current-password">
+                  <span>Current password</span>
+                  <input id="current-password" type="password" autoComplete="current-password" value={currentPassword} onChange={(event) => setCurrentPassword(event.target.value)} />
+                </label>
+                <button
+                  className="verification-check"
+                  type="button"
+                  onClick={() => {
+                    setCurrentPassword('');
+                    setNewPassword('');
+                    setConfirmPassword('');
+                    setPasswordFeedback({ type: '', message: '' });
+                    setShowPasswordReset(true);
+                  }}
+                  disabled={passwordPending}
+                >
+                  Forgot your current password? Reset with email code
+                </button>
+                <label className="form-field" htmlFor="new-password">
+                  <span>New password</span>
+                  <input id="new-password" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+                </label>
+                <label className="form-field" htmlFor="confirm-password">
+                  <span>Confirm new password</span>
+                  <input id="confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+                </label>
+                {passwordFeedback.message && <p className={`settings-feedback settings-feedback--${passwordFeedback.type}`} role={passwordFeedback.type === 'error' ? 'alert' : 'status'}>{passwordFeedback.message}</p>}
+                <button className="button button-primary" type="submit" disabled={passwordPending}>
+                  {passwordPending ? 'Changing password...' : 'Change password'}
+                </button>
+              </form>
+            </>
+          )
         ) : (
           <p className="settings-provider-note">This account has no linked email/password sign-in method. Use your sign-in provider to manage your password.</p>
         )}

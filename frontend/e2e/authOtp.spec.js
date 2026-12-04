@@ -1,0 +1,147 @@
+import { randomUUID } from 'node:crypto';
+import { expect, test } from '@playwright/test';
+import {
+  createUnverifiedAccount,
+  createVerifiedAccount,
+  installNetworkBoundary,
+  markEmulatorAccountVerified,
+  signInThroughApp,
+} from './support.js';
+
+async function mockAuthOtpBackend(page, { activeChallenge = false, resend429First = false } = {}) {
+  await installNetworkBoundary(page);
+  const requests = { send: 0, resend: 0, verify: 0 };
+  await page.route('http://127.0.0.1:8000/**', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.pathname === '/api/health') {
+      await route.fulfill({ json: { status: 'ok' } });
+      return;
+    }
+
+    const action = url.pathname.split('/').pop();
+    if (!['send', 'resend', 'verify'].includes(action)) {
+      await route.fulfill({ status: 503, json: { detail: 'Not configured in OTP tests.' } });
+      return;
+    }
+    expect(request.method()).toBe('POST');
+    const idToken = request.headers().authorization?.replace(/^Bearer /, '');
+    expect(idToken).toBeTruthy();
+    requests[action] += 1;
+
+    if (action === 'send' && activeChallenge) {
+      await route.fulfill({
+        status: 409,
+        json: { detail: 'A verification code is already active. Use the resend endpoint after the cooldown.' },
+      });
+      return;
+    }
+    if (action === 'resend' && resend429First && requests.resend === 1) {
+      await route.fulfill({
+        status: 429,
+        headers: { 'Retry-After': '1' },
+        json: { detail: 'Please wait before requesting another verification code.' },
+      });
+      return;
+    }
+    if (action === 'verify') {
+      const { code } = request.postDataJSON();
+      if (code !== '123456') {
+        await route.fulfill({
+          status: 400,
+          json: { detail: 'The verification code is invalid or expired.' },
+        });
+        return;
+      }
+      await markEmulatorAccountVerified(idToken);
+      await route.fulfill({ json: { verified: true } });
+      return;
+    }
+    await route.fulfill({ json: { message: 'Verification code sent.' } });
+  });
+  return requests;
+}
+
+async function registerThroughApp(page) {
+  await page.goto('/#get-started');
+  await page.getByRole('textbox', { name: 'Email address' }).fill(`otp-${randomUUID()}@example.test`);
+  await page.getByLabel('Password').fill('E2e-Registration-Pass9');
+  await page.locator('.auth-page').getByRole('button', { name: 'Create Account', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Six-digit verification code' })).toBeVisible();
+}
+
+test('registration sends a six-digit OTP, rejects invalid codes, and proceeds after valid verification', async ({ page }) => {
+  const requests = await mockAuthOtpBackend(page);
+  await registerThroughApp(page);
+  await expect(page.getByRole('status').filter({ hasText: 'six-digit verification code was sent' })).toBeVisible();
+  expect(requests.send).toBe(1);
+
+  const codeInput = page.getByRole('textbox', { name: 'Six-digit verification code' });
+  const verifyButton = page.locator('.verification-form').getByRole('button', { name: 'Verify email' });
+  await codeInput.fill('12345');
+  await expect(verifyButton).toBeDisabled();
+  await codeInput.fill('111111');
+  await verifyButton.click();
+  await expect(page.locator('.auth-error')).toContainText('incorrect or expired');
+
+  await codeInput.fill('123456');
+  await verifyButton.click();
+  await expect(page.getByRole('heading', { name: 'Choose your username' })).toBeVisible();
+  expect(requests.verify).toBe(2);
+});
+
+test('an active challenge is reused and successful resend starts a cooldown', async ({ page }) => {
+  const requests = await mockAuthOtpBackend(page, { activeChallenge: true });
+  await registerThroughApp(page);
+  await expect(page.getByRole('status').filter({ hasText: 'already active' })).toBeVisible();
+
+  const resendButton = page.locator('.verification-actions .button-secondary');
+  await resendButton.click();
+  await expect(page.getByRole('status').filter({ hasText: 'A new verification code was sent' })).toBeVisible();
+  await expect(resendButton).toBeDisabled();
+  await expect(resendButton).toContainText('Resend code in');
+  expect(requests).toMatchObject({ send: 1, resend: 1, verify: 0 });
+});
+
+test('a resend rate-limit response disables resend for a safe cooldown period', async ({ page }) => {
+  const requests = await mockAuthOtpBackend(page, {
+    activeChallenge: true,
+    resend429First: true,
+  });
+  await registerThroughApp(page);
+  const resendButton = page.locator('.verification-actions .button-secondary');
+  await resendButton.click();
+
+  await expect(page.getByRole('status').filter({ hasText: 'Please wait 60 seconds' })).toBeVisible();
+  await expect(resendButton).toBeDisabled();
+  expect(requests).toMatchObject({ send: 1, resend: 1, verify: 0 });
+});
+
+test('existing unverified password users are prompted to verify and remain outside protected pages', async ({ page }) => {
+  const requests = await mockAuthOtpBackend(page);
+  const account = await createUnverifiedAccount();
+  await page.goto('/#student-dashboard');
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+  await page.getByRole('textbox', { name: 'Email address' }).fill(account.email);
+  await page.getByLabel('Password').fill(account.password);
+  await page.locator('.auth-page').getByRole('button', { name: 'Sign In', exact: true }).click();
+
+  await expect(page.getByRole('textbox', { name: 'Six-digit verification code' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Verify your email.' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+  expect(requests.send).toBe(1);
+});
+
+test('verified password users proceed normally without requesting an OTP', async ({ page }) => {
+  const requests = await mockAuthOtpBackend(page);
+  await signInThroughApp(page, await createVerifiedAccount());
+  expect(requests).toMatchObject({ send: 0, resend: 0, verify: 0 });
+});
+
+test('unauthenticated protected routes still redirect to sign-in', async ({ page }) => {
+  await mockAuthOtpBackend(page);
+  await page.goto('/#student-dashboard');
+  await expect(page.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Workspace' })).toHaveCount(0);
+});

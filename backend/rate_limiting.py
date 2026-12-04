@@ -28,6 +28,12 @@ class RateLimitConfig:
     job_discovery_window_seconds: int
     learning_user_limit: int
     learning_user_window_seconds: int
+    otp_send_limit: int
+    otp_send_window_seconds: int
+    otp_resend_limit: int
+    otp_resend_window_seconds: int
+    otp_verify_limit: int
+    otp_verify_window_seconds: int
 
     @classmethod
     def from_environment(cls, environ: Mapping[str, str] | None = None):
@@ -74,6 +80,24 @@ class RateLimitConfig:
             ),
             learning_user_window_seconds=_positive_integer(
                 environ, "CAREERSCOUT_LEARNING_RATE_WINDOW_SECONDS", 60
+            ),
+            otp_send_limit=_positive_integer(
+                environ, "CAREERSCOUT_OTP_SEND_RATE_LIMIT", 5
+            ),
+            otp_send_window_seconds=_positive_integer(
+                environ, "CAREERSCOUT_OTP_SEND_RATE_WINDOW_SECONDS", 3600
+            ),
+            otp_resend_limit=_positive_integer(
+                environ, "CAREERSCOUT_OTP_RESEND_RATE_LIMIT", 5
+            ),
+            otp_resend_window_seconds=_positive_integer(
+                environ, "CAREERSCOUT_OTP_RESEND_RATE_WINDOW_SECONDS", 3600
+            ),
+            otp_verify_limit=_positive_integer(
+                environ, "CAREERSCOUT_OTP_VERIFY_RATE_LIMIT", 10
+            ),
+            otp_verify_window_seconds=_positive_integer(
+                environ, "CAREERSCOUT_OTP_VERIFY_RATE_WINDOW_SECONDS", 60
             ),
         )
 

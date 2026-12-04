@@ -2,10 +2,40 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    function isValidSessionRevocation(revocationPath) {
+      let revocationData = get(revocationPath).data;
+      let validAfterMs = revocationData.get('valid_after_ms', null);
+      let legacyValidAfter = revocationData.get('valid_after', null);
+      return revocationData.get('reset_pending', false) == false
+        && request.auth.token.auth_time is int
+        && (
+          (
+            validAfterMs is int
+            && !('valid_after' in revocationData)
+            && request.auth.token.auth_time * 1000 > validAfterMs
+          )
+          || (
+            legacyValidAfter is int
+            && !('valid_after_ms' in revocationData)
+            && request.auth.token.auth_time > legacyValidAfter
+          )
+        );
+    }
+
+    function isCurrentSession(userId) {
+      let revocationPath = /databases/$(database)/documents/auth_session_revocations/$(userId);
+      return request.auth != null
+        && (
+          !exists(revocationPath)
+          || isValidSessionRevocation(revocationPath)
+        );
+    }
+
     match /users/{userId} {
       function isVerifiedOwner() {
         return request.auth != null
           && request.auth.uid == userId
+          && isCurrentSession(userId)
           && (
             request.auth.token.email_verified == true
             || request.auth.token.firebase.sign_in_provider == 'google.com'

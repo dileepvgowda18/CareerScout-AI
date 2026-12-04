@@ -33,14 +33,18 @@ class FirebaseAuthenticationTests(unittest.TestCase):
         response.__enter__.return_value.read.return_value = json.dumps(payload).encode()
         return response
 
-    def test_valid_token_is_verified_without_auth_api_revocation_lookup(self):
+    def test_valid_token_is_verified_with_auth_api_revocation_check(self):
         decoded_token = {
             "uid": "student-123",
             "email_verified": True,
             "firebase": {"sign_in_provider": "password"},
         }
+        revocation = MagicMock(exists=False)
+        firestore_client = MagicMock()
+        firestore_client.collection.return_value.document.return_value.get.return_value = revocation
         with (
             patch.object(main, "get_firebase_admin_app", return_value=self.admin_app),
+            patch.object(main.firebase_admin.firestore, "client", return_value=firestore_client),
             patch.object(main.firebase_auth, "verify_id_token", return_value=decoded_token) as verify,
         ):
             self.assertEqual(self.authenticate(), "student-123")
@@ -48,8 +52,52 @@ class FirebaseAuthenticationTests(unittest.TestCase):
         verify.assert_called_once_with(
             "test-id-token",
             app=self.admin_app,
-            check_revoked=False,
+            check_revoked=True,
         )
+        firestore_client.collection.assert_called_once_with("auth_session_revocations")
+        firestore_client.collection.return_value.document.assert_called_once_with("student-123")
+
+    def test_pending_password_reset_blocks_protected_backend_authentication(self):
+        decoded_token = {
+            "uid": "student-123",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "password"},
+        }
+        revocation = MagicMock(exists=True)
+        revocation.to_dict.return_value = {"reset_pending": True}
+        firestore_client = MagicMock()
+        firestore_client.collection.return_value.document.return_value.get.return_value = revocation
+        with (
+            patch.object(main, "get_firebase_admin_app", return_value=self.admin_app),
+            patch.object(main.firebase_auth, "verify_id_token", return_value=decoded_token),
+            patch.object(main.firebase_admin.firestore, "client", return_value=firestore_client),
+            self.assertRaises(HTTPException) as raised,
+        ):
+            self.authenticate()
+
+        self.assertEqual(raised.exception.status_code, 403)
+        self.assertEqual(raised.exception.detail["code"], "password-reset-in-progress")
+
+    def test_pending_password_reset_state_read_failure_fails_closed(self):
+        decoded_token = {
+            "uid": "student-123",
+            "email_verified": True,
+            "firebase": {"sign_in_provider": "password"},
+        }
+        firestore_client = MagicMock()
+        firestore_client.collection.return_value.document.return_value.get.side_effect = RuntimeError(
+            "Firestore unavailable"
+        )
+        with (
+            patch.object(main, "get_firebase_admin_app", return_value=self.admin_app),
+            patch.object(main.firebase_auth, "verify_id_token", return_value=decoded_token),
+            patch.object(main.firebase_admin.firestore, "client", return_value=firestore_client),
+            self.assertRaises(HTTPException) as raised,
+        ):
+            self.authenticate()
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertEqual(raised.exception.detail["code"], "firebase-session-state-unavailable")
 
     def test_missing_bearer_token_returns_401(self):
         with self.assertRaises(HTTPException) as raised:
@@ -246,6 +294,11 @@ class FirebaseAuthenticationTests(unittest.TestCase):
             patch.dict(os.environ, {"YOUTUBE_API_KEY": "test-youtube-key"}),
             patch.object(main, "get_firebase_admin_app", return_value=self.admin_app),
             patch.object(main.firebase_auth, "verify_id_token", return_value=decoded_token) as verify,
+            patch.object(
+                main.firebase_admin.firestore,
+                "client",
+                return_value=self._firestore_client_without_revocation(),
+            ),
             patch.object(main, "urlopen", return_value=self.youtube_response({"items": []})),
         ):
             responses = [
@@ -263,6 +316,13 @@ class FirebaseAuthenticationTests(unittest.TestCase):
             [call.args[0] for call in verify.call_args_list],
             ["test-id-token", "test-id-token", "test-id-token"],
         )
+
+    @staticmethod
+    def _firestore_client_without_revocation():
+        revocation = MagicMock(exists=False)
+        client = MagicMock()
+        client.collection.return_value.document.return_value.get.return_value = revocation
+        return client
 
     def test_pagination_token_and_result_limit(self):
         items = [
