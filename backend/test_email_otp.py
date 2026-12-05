@@ -688,7 +688,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
                 "/api/auth/password-reset/complete",
                 json={
                     "resetGrant": grant,
-                    "newPassword": "long-password",
+                    "newPassword": "Long-password-1!",
                     "providerId": "password",
                     "providerData": [{"providerId": "password"}],
                     "firebase": {"sign_in_provider": "password"},
@@ -776,7 +776,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
                 "/api/auth/password-reset/complete",
                 json={
                     "resetGrant": google_grant,
-                    "newPassword": "long-password",
+                    "newPassword": "Long-password-1!",
                     "providerId": "password",
                 },
             )
@@ -851,11 +851,27 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
             "123456",
         ).reset_grant
 
-    def _complete_reset(self, grant, password="long-password"):
+    def _complete_reset(self, grant, password="Long-password-1!"):
         return self.client.post(
             "/api/auth/password-reset/complete",
             json={"resetGrant": grant, "newPassword": password},
         )
+
+    def test_password_reset_policy_failure_does_not_consume_grant(self):
+        grant = self._create_reset_grant()
+        with (
+            patch.object(
+                self.service,
+                "consume_reset_grant",
+                wraps=self.service.consume_reset_grant,
+            ) as consume_reset_grant,
+            patch.object(main.firebase_auth, "update_user") as update_user,
+        ):
+            response = self._complete_reset(grant, "weak-pass-123!")
+
+        self.assertEqual(response.status_code, 422)
+        consume_reset_grant.assert_not_called()
+        update_user.assert_not_called()
 
     def _patch_fake_revocation_firestore(self, client):
         return (
@@ -906,7 +922,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
         self.assertEqual(firestore_client.transaction_count, 5)
         update_user.assert_called_once_with(
             "reset-uid",
-            password="long-password",
+            password="Long-password-1!",
             app=admin_app,
         )
         revoke_refresh_tokens.assert_called_once_with("reset-uid", app=admin_app)
@@ -1087,7 +1103,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
             self.assertTrue(document.data["reset_pending"])
 
             second_grant = self._create_reset_grant()
-            second_response = self._complete_reset(second_grant, "another-password")
+            second_response = self._complete_reset(second_grant, "Another-password-2!")
 
         self.assertEqual(second_response.status_code, 200)
         self.assertFalse(document.data["reset_pending"])
@@ -1199,7 +1215,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
         def update_user(_uid, password, app):
             with update_passwords_lock:
                 update_passwords.append(password)
-            if password == "first-password":
+            if password == "First-password-1!":
                 first_update_started.set()
                 if not release_first_update.wait(timeout=10):
                     raise TimeoutError("Timed out waiting to release the first reset.")
@@ -1232,9 +1248,9 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
             ),
         ):
             with ThreadPoolExecutor(max_workers=2) as executor:
-                first_reset = executor.submit(complete, first_grant, "first-password")
+                first_reset = executor.submit(complete, first_grant, "First-password-1!")
                 self.assertTrue(first_update_started.wait(timeout=10))
-                second_reset = executor.submit(complete, second_grant, "second-password")
+                second_reset = executor.submit(complete, second_grant, "Second-password-2!")
                 second_result = second_reset.result(timeout=10)
                 self.assertIsInstance(second_result, HTTPException)
                 self.assertEqual(second_result.status_code, 503)
@@ -1242,7 +1258,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
                 first_result = first_reset.result(timeout=10)
 
         self.assertEqual(first_result, {"message": "Password reset successfully."})
-        self.assertEqual(update_passwords, ["first-password"])
+        self.assertEqual(update_passwords, ["First-password-1!"])
         document = firestore_client.collection("auth_session_revocations").document("reset-uid")
         self.assertFalse(document.data["reset_pending"])
         self.assertIsNone(document.data["reset_operation_id"])
@@ -1258,7 +1274,7 @@ class EmailOtpAuthenticationAndApiTests(unittest.TestCase):
             "known@example.test",
             "123456",
         )
-        password = "sensitive-new-password"
+        password = "Sensitive-new-password-123!"
         firestore_client = FakeRevocationFirestoreClient()
         client_patch, transaction_patch = self._patch_fake_revocation_firestore(firestore_client)
         with (

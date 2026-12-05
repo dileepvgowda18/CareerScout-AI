@@ -1,10 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  changePasswordWithBackend,
   completePasswordReset,
   isValidResetPassword,
+  PasswordMutationApiError,
   PasswordResetOtpApiError,
   RegistrationOtpApiError,
+  registerPasswordAccount,
   isCurrentFirebaseUser,
   resendPasswordResetOtp,
   requestRegistrationOtp,
@@ -139,7 +142,7 @@ test('password reset API helpers send the expected requests without Firebase bea
   await sendPasswordResetOtp(' person@example.test ', options);
   await resendPasswordResetOtp('person@example.test', options);
   const resetGrant = await verifyPasswordResetOtp('person@example.test', '123456', options);
-  await completePasswordReset(resetGrant, 'new-password-123', options);
+  await completePasswordReset(resetGrant, 'New-password-123!', options);
 
   assert.deepEqual(requests.map(({ url }) => url), [
     'http://localhost:8000/api/auth/password-reset/otp/send',
@@ -151,7 +154,7 @@ test('password reset API helpers send the expected requests without Firebase bea
     { email: 'person@example.test' },
     { email: 'person@example.test' },
     { email: 'person@example.test', code: '123456' },
-    { resetGrant: 'opaque-reset-grant-12345', newPassword: 'new-password-123' },
+    { resetGrant: 'opaque-reset-grant-12345', newPassword: 'New-password-123!' },
   ]);
   for (const { options: requestOptions } of requests) {
     assert.equal(requestOptions.method, 'POST');
@@ -171,10 +174,55 @@ test('password reset helpers validate email, OTP, grant, and password limits', a
   await assert.rejects(async () => verifyPasswordResetOtp('person@example.test', '12ab56', options), /six-digit/i);
   await assert.rejects(async () => completePasswordReset('short-grant', 'long-password', options), /new reset code/i);
   await assert.rejects(async () => completePasswordReset('opaque-reset-grant-12345', 'short', options), /8 to 128/i);
-  assert.equal(isValidResetPassword('12345678'), true);
-  assert.equal(isValidResetPassword('x'.repeat(128)), true);
-  assert.equal(isValidResetPassword('x'.repeat(129)), false);
-  assert.equal(isValidResetPassword('1234567'), false);
+  assert.equal(isValidResetPassword('Aa1!bcde'), true);
+  assert.equal(isValidResetPassword(`Aa1!${'b'.repeat(124)}`), true);
+  assert.equal(isValidResetPassword(`Aa1!${'b'.repeat(125)}`), false);
+  assert.equal(isValidResetPassword('Aa1!bcd'), false);
+  assert.equal(isValidResetPassword('Aa1 bcde'), false);
+  assert.equal(isValidResetPassword(' Aa1!bcde'), false);
+});
+
+test('password registration and change APIs submit only validated passwords', async () => {
+  const requests = [];
+  const options = {
+    apiBaseUrl: 'http://localhost:8000',
+    fetchRequest: async (url, requestOptions) => {
+      requests.push({ url, options: requestOptions });
+      return response(url.endsWith('/register') ? 201 : 200, { message: 'ok' });
+    },
+  };
+  await registerPasswordAccount('person@example.test', 'New-password-123!', options);
+  const user = { async getIdToken(forceRefresh) {
+    assert.equal(forceRefresh, true);
+    return 'fresh-id-token';
+  } };
+  await changePasswordWithBackend(user, 'Changed-password-123!', options);
+
+  assert.equal(requests[0].url, 'http://localhost:8000/api/auth/register');
+  assert.equal(requests[0].options.headers.Authorization, undefined);
+  assert.deepEqual(JSON.parse(requests[0].options.body), {
+    email: 'person@example.test',
+    password: 'New-password-123!',
+  });
+  assert.equal(requests[1].url, 'http://localhost:8000/api/auth/password/change');
+  assert.equal(requests[1].options.headers.Authorization, 'Bearer fresh-id-token');
+  assert.deepEqual(JSON.parse(requests[1].options.body), {
+    newPassword: 'Changed-password-123!',
+  });
+});
+
+test('password mutation API errors do not expose backend details', async () => {
+  await assert.rejects(
+    registerPasswordAccount('person@example.test', 'New-password-123!', {
+      fetchRequest: async () => response(409, {
+        detail: { code: 'email-already-in-use', message: 'private detail' },
+      }),
+    }),
+    (error) => error instanceof PasswordMutationApiError
+      && error.status === 409
+      && error.code === 'email-already-in-use'
+      && !error.message.includes('private detail'),
+  );
 });
 
 test('password reset API errors preserve status and retry cooldown without exposing server details', async () => {
@@ -191,7 +239,7 @@ test('password reset API errors preserve status and retry cooldown without expos
         ? () => verifyPasswordResetOtp('person@example.test', '123456', {
           fetchRequest: async () => response(responseStatus, { detail: 'sensitive backend account information' }, retryAfter),
         })
-        : () => completePasswordReset('opaque-reset-grant-12345', 'new-password-123', {
+        : () => completePasswordReset('opaque-reset-grant-12345', 'New-password-123!', {
           fetchRequest: async () => response(responseStatus, { detail: 'sensitive backend account information' }, retryAfter),
         });
 

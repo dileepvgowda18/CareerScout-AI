@@ -4,13 +4,15 @@ import {
   reload,
   reauthenticateWithCredential,
   sendEmailVerification,
-  updatePassword,
+  signOut,
   updateProfile,
 } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
 import { hasPasswordProvider, isValidUsername } from './settingsUtils.js';
+import { changePasswordWithBackend, PasswordMutationApiError } from './authApi.js';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './passwordPolicy.js';
 import PasswordResetOtpFlow from './PasswordResetOtpFlow.jsx';
 
 function getProviderName(user) {
@@ -22,6 +24,19 @@ function getProviderName(user) {
 }
 
 function getPasswordError(error) {
+  if (error instanceof PasswordMutationApiError) {
+    if (error.status === 422) return PASSWORD_POLICY_MESSAGE;
+    if (error.code === 'recent-login-required' || error.status === 401) {
+      return 'For your security, sign in again before changing your password.';
+    }
+    if (error.code === 'password-account-required' || error.status === 403) {
+      return 'Your password provider could not be verified. Sign in again and retry.';
+    }
+    if (error.status === 429) {
+      return 'There have been too many attempts. Wait a while and try again.';
+    }
+    return 'Your password could not be changed. Please try again.';
+  }
   switch (error?.code) {
     case 'auth/wrong-password':
     case 'auth/invalid-credential':
@@ -29,7 +44,7 @@ function getPasswordError(error) {
     case 'auth/requires-recent-login':
       return 'For your security, sign out and sign in again before changing your password.';
     case 'auth/weak-password':
-      return 'Choose a stronger password with at least 8 characters.';
+      return PASSWORD_POLICY_MESSAGE;
     case 'auth/too-many-requests':
       return 'There have been too many attempts. Wait a while and try again.';
     case 'auth/network-request-failed':
@@ -195,8 +210,8 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
       setPasswordFeedback({ type: 'error', message: 'Enter your current password.' });
       return;
     }
-    if (newPassword.length < 8) {
-      setPasswordFeedback({ type: 'error', message: 'Choose a new password with at least 8 characters.' });
+    if (!isValidPassword(newPassword)) {
+      setPasswordFeedback({ type: 'error', message: PASSWORD_POLICY_MESSAGE });
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -215,16 +230,21 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
     }
 
     setPasswordPending(true);
+    let passwordUpdated = false;
     try {
       const credential = EmailAuthProvider.credential(currentUser.email, currentPassword);
       await reauthenticateWithCredential(currentUser, credential);
-      await updatePassword(currentUser, newPassword);
+      await changePasswordWithBackend(currentUser, newPassword);
+      passwordUpdated = true;
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
       setPasswordFeedback({ type: 'success', message: 'Your password was changed.' });
+      await signOut(auth);
     } catch (error) {
-      setPasswordFeedback({ type: 'error', message: getPasswordError(error) });
+      setPasswordFeedback(passwordUpdated
+        ? { type: 'success', message: 'Your password was changed. Sign in again to continue.' }
+        : { type: 'error', message: getPasswordError(error) });
     } finally {
       setPasswordPending(false);
     }
@@ -338,11 +358,11 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
                 </button>
                 <label className="form-field" htmlFor="new-password">
                   <span>New password</span>
-                  <input id="new-password" type="password" autoComplete="new-password" minLength={8} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
+                  <input id="new-password" type="password" autoComplete="new-password" minLength={8} maxLength={256} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} />
                 </label>
                 <label className="form-field" htmlFor="confirm-password">
                   <span>Confirm new password</span>
-                  <input id="confirm-password" type="password" autoComplete="new-password" minLength={8} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
+                  <input id="confirm-password" type="password" autoComplete="new-password" minLength={8} maxLength={256} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} />
                 </label>
                 {passwordFeedback.message && <p className={`settings-feedback settings-feedback--${passwordFeedback.type}`} role={passwordFeedback.type === 'error' ? 'alert' : 'status'}>{passwordFeedback.message}</p>}
                 <button className="button button-primary" type="submit" disabled={passwordPending}>

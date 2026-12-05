@@ -1,5 +1,6 @@
 import { DEFAULT_AUTH_API_TIMEOUT_MS, getApiBaseUrl } from './environmentConfig.js';
 import { fetchJsonWithTimeout } from './apiRequest.js';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './passwordPolicy.js';
 
 const environment = import.meta.env ?? {};
 const API_BASE_URL = getApiBaseUrl(environment, {
@@ -27,6 +28,19 @@ export class PasswordResetOtpApiError extends Error {
   }
 }
 
+export class PasswordMutationApiError extends Error {
+  constructor(status, action, code = '') {
+    super('The password request could not be completed. Please try again.');
+    this.name = 'PasswordMutationApiError';
+    this.status = status;
+    this.action = action;
+    this.code = code;
+  }
+}
+
+export { isValidPassword };
+export const isValidResetPassword = isValidPassword;
+
 export function requiresRegistrationOtp(user) {
   const providers = user?.providerData ?? [];
   return Boolean(
@@ -39,12 +53,6 @@ export function requiresRegistrationOtp(user) {
 
 export function isCurrentFirebaseUser(currentUser, candidateUser) {
   return Boolean(currentUser?.uid && currentUser.uid === candidateUser?.uid);
-}
-
-export function isValidResetPassword(password) {
-  if (typeof password !== 'string') return false;
-  const length = Array.from(password).length;
-  return length >= 8 && length <= 128;
 }
 
 function getRetryAfterSeconds(response) {
@@ -111,6 +119,78 @@ export async function requestRegistrationOtp(
     );
   }
   return result;
+}
+
+async function requestPasswordMutation(
+  action,
+  path,
+  payload,
+  {
+    user,
+    apiBaseUrl = API_BASE_URL,
+    fetchRequest = globalThis.fetch,
+    timeoutMs = DEFAULT_AUTH_API_TIMEOUT_MS,
+  } = {},
+) {
+  const headers = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  };
+  if (user) {
+    if (typeof user.getIdToken !== 'function') {
+      throw new Error('Your sign-in could not be verified. Sign in again, then retry.');
+    }
+    let idToken;
+    try {
+      idToken = await user.getIdToken(true);
+    } catch {
+      throw new Error('Your sign-in could not be verified. Sign in again, then retry.');
+    }
+    if (typeof idToken !== 'string' || !idToken.trim()) {
+      throw new Error('Your sign-in could not be verified. Sign in again, then retry.');
+    }
+    headers.Authorization = `Bearer ${idToken}`;
+  }
+
+  const { response, result } = await fetchJsonWithTimeout(
+    `${apiBaseUrl}${path}`,
+    {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+    },
+    timeoutMs,
+    fetchRequest,
+  );
+  if (!response.ok) {
+    const detail = result?.detail;
+    throw new PasswordMutationApiError(
+      response.status,
+      action,
+      typeof detail?.code === 'string' ? detail.code : '',
+    );
+  }
+  return result;
+}
+
+export function registerPasswordAccount(email, password, options) {
+  if (!isValidPassword(password)) throw new Error(PASSWORD_POLICY_MESSAGE);
+  return requestPasswordMutation(
+    'register',
+    '/api/auth/register',
+    { email: normalizeResetEmail(email), password },
+    options,
+  );
+}
+
+export function changePasswordWithBackend(user, newPassword, options) {
+  if (!isValidPassword(newPassword)) throw new Error(PASSWORD_POLICY_MESSAGE);
+  return requestPasswordMutation(
+    'change',
+    '/api/auth/password/change',
+    { newPassword },
+    { ...options, user },
+  );
 }
 
 async function requestPasswordResetOtp(
@@ -192,7 +272,7 @@ export function completePasswordReset(resetGrant, newPassword, options) {
     throw new Error('Request a new reset code before choosing a password.');
   }
   if (!isValidResetPassword(newPassword)) {
-    throw new Error('Choose a password with 8 to 128 characters.');
+    throw new Error(PASSWORD_POLICY_MESSAGE);
   }
   return requestPasswordResetOtp(
     'complete',
