@@ -62,12 +62,24 @@ export async function createUnverifiedAccount() {
   const suffix = randomUUID();
   const email = `playwright-${suffix}@example.test`;
   const password = `E2e-${randomUUID()}-Pass9`;
+  return createUnverifiedAccountWithCredentials(email, password);
+}
+
+export async function createUnverifiedAccountWithCredentials(email, password) {
   const created = await authRequest('accounts:signUp', {
     email,
     password,
     returnSecureToken: true,
   });
   return { uid: created.localId, email, password, idToken: created.idToken };
+}
+
+export async function updateEmulatorPassword(idToken, password) {
+  return authRequest('accounts:update', {
+    idToken,
+    password,
+    returnSecureToken: true,
+  });
 }
 
 export async function markEmulatorAccountVerified(idToken) {

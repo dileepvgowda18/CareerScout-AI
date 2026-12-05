@@ -1,13 +1,13 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
 import {
   completePasswordReset,
-  isValidResetPassword,
   PasswordResetOtpApiError,
   resendPasswordResetOtp,
   sendPasswordResetOtp,
   verifyPasswordResetOtp,
 } from './authApi.js';
 import { getApiRequestErrorMessage } from './apiRequest.js';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './passwordPolicy.js';
 
 const OtpCodeInput = lazy(() => import('./OtpCodeInput.jsx'));
 
@@ -19,6 +19,7 @@ function emptyOtpCode() {
 
 function getResetErrorMessage(error, action) {
   if (error instanceof PasswordResetOtpApiError) {
+    if (error.status === 422) return PASSWORD_POLICY_MESSAGE;
     if (error.status === 400) {
       return action === 'verify'
         ? 'That code is invalid or expired. Check it and try again.'
@@ -170,8 +171,8 @@ function PasswordResetOtpFlow({
   async function handleComplete(event) {
     event.preventDefault();
     setErrorMessage('');
-    if (!isValidResetPassword(newPassword)) {
-      setErrorMessage('Choose a password with 8 to 128 characters.');
+    if (!isValidPassword(newPassword)) {
+      setErrorMessage(PASSWORD_POLICY_MESSAGE);
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -187,6 +188,10 @@ function PasswordResetOtpFlow({
       setStatusMessage('Your password has been reset. You can now sign in with your new password.');
       setStep('success');
     } catch (error) {
+      if (error instanceof PasswordResetOtpApiError && error.status === 422) {
+        setErrorMessage(PASSWORD_POLICY_MESSAGE);
+        return;
+      }
       const message = getResetErrorMessage(error, 'complete');
       clearSensitiveState();
       setStep('email');
@@ -338,7 +343,7 @@ function PasswordResetOtpFlow({
                 type="password"
                 autoComplete="new-password"
                 minLength={8}
-                maxLength={128}
+                maxLength={256}
                 value={newPassword}
                 onChange={(event) => {
                   setNewPassword(event.target.value);
@@ -355,7 +360,7 @@ function PasswordResetOtpFlow({
                 type="password"
                 autoComplete="new-password"
                 minLength={8}
-                maxLength={128}
+                maxLength={256}
                 value={confirmPassword}
                 onChange={(event) => {
                   setConfirmPassword(event.target.value);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import {
   createUnverifiedAccount,
+  createUnverifiedAccountWithCredentials,
   createVerifiedAccount,
   installNetworkBoundary,
   markEmulatorAccountVerified,
@@ -10,12 +11,34 @@ import {
 
 async function mockAuthOtpBackend(page, { activeChallenge = false, resend429First = false } = {}) {
   await installNetworkBoundary(page);
-  const requests = { send: 0, resend: 0, verify: 0 };
+  const requests = { register: 0, send: 0, resend: 0, verify: 0 };
   await page.route('http://127.0.0.1:8000/**', async (route) => {
     const request = route.request();
     const url = new URL(request.url());
+    if (request.method() === 'OPTIONS') {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          'Access-Control-Allow-Origin': 'http://127.0.0.1:4173',
+          'Access-Control-Allow-Methods': 'POST',
+          'Access-Control-Allow-Headers': 'authorization,content-type',
+        },
+      });
+      return;
+    }
     if (url.pathname === '/api/health') {
       await route.fulfill({ json: { status: 'ok' } });
+      return;
+    }
+
+    if (url.pathname === '/api/auth/register') {
+      const { email, password } = request.postDataJSON();
+      requests.register += 1;
+      await createUnverifiedAccountWithCredentials(email, password);
+      await route.fulfill({
+        status: 201,
+        json: { message: 'Account created. Sign in to verify your email.' },
+      });
       return;
     }
 
@@ -97,6 +120,7 @@ async function pasteOtpCode(page, code) {
 test('registration sends a six-digit OTP, rejects invalid codes, and proceeds after valid verification', async ({ page }) => {
   const requests = await mockAuthOtpBackend(page);
   await registerThroughApp(page);
+  expect(requests.register).toBe(1);
   await expect(page.getByRole('status').filter({ hasText: 'six-digit verification code was sent' })).toBeVisible();
   expect(requests.send).toBe(1);
 
@@ -111,6 +135,17 @@ test('registration sends a six-digit OTP, rejects invalid codes, and proceeds af
   await verifyButton.click();
   await expect(page.getByRole('heading', { name: 'Choose your username' })).toBeVisible();
   expect(requests.verify).toBe(2);
+});
+
+test('registration rejects passwords outside the shared policy before contacting the backend', async ({ page }) => {
+  const requests = await mockAuthOtpBackend(page);
+  await page.goto('/#get-started');
+  await page.getByRole('textbox', { name: 'Email address' }).fill(`policy-${randomUUID()}@example.test`);
+  await page.getByLabel('Password').fill('weak-password-123!');
+  await page.locator('.auth-page').getByRole('button', { name: 'Create Account', exact: true }).click();
+
+  await expect(page.getByRole('alert')).toContainText('uppercase');
+  expect(requests.register).toBe(0);
 });
 
 test('registration OTP boxes support typing, backspace, full-code paste, and mobile widths', async ({ page }) => {

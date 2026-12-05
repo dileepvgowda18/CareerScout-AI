@@ -1,6 +1,5 @@
 import React, { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
-  createUserWithEmailAndPassword,
   GoogleAuthProvider,
   reload,
   signInWithEmailAndPassword,
@@ -9,12 +8,15 @@ import {
 } from 'firebase/auth';
 import { auth } from './firebase.js';
 import {
+  PasswordMutationApiError,
   RegistrationOtpApiError,
   isCurrentFirebaseUser,
+  registerPasswordAccount,
   requestRegistrationOtp,
   requiresRegistrationOtp,
 } from './authApi.js';
 import { getApiRequestErrorMessage } from './apiRequest.js';
+import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './passwordPolicy.js';
 import PasswordResetOtpFlow from './PasswordResetOtpFlow.jsx';
 
 const OtpCodeInput = lazy(() => import('./OtpCodeInput.jsx'));
@@ -24,13 +26,20 @@ function emptyOtpCode() {
 }
 
 function getAuthErrorMessage(error) {
+  if (error instanceof PasswordMutationApiError) {
+    if (error.status === 422) return PASSWORD_POLICY_MESSAGE;
+    if (error.status === 429) {
+      return 'Too many attempts were made. Wait a while and try again.';
+    }
+    return 'Account creation is temporarily unavailable. Please try again later.';
+  }
   switch (error?.code) {
     case 'auth/invalid-email':
       return 'Enter a valid email address.';
     case 'auth/email-already-in-use':
       return 'An account already exists for this email. Sign in instead.';
     case 'auth/weak-password':
-      return 'Choose a password with at least 8 characters.';
+      return PASSWORD_POLICY_MESSAGE;
     case 'auth/invalid-credential':
     case 'auth/user-not-found':
     case 'auth/wrong-password':
@@ -201,8 +210,8 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
       return;
     }
 
-    if (mode === 'register' && password.length < 8) {
-      setErrorMessage('Choose a password with at least 8 characters.');
+    if (mode === 'register' && !isValidPassword(password)) {
+      setErrorMessage(PASSWORD_POLICY_MESSAGE);
       return;
     }
 
@@ -214,7 +223,8 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
     setPendingAction(mode);
     try {
       if (mode === 'register') {
-        const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+        await registerPasswordAccount(email.trim(), password);
+        const result = await signInWithEmailAndPassword(auth, email.trim(), password);
         setVerificationUser(result.user);
         setVerificationCode(emptyOtpCode());
         setHasActiveVerificationChallenge(false);
@@ -234,7 +244,15 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
         onAuthenticated(result.user);
       }
     } catch (error) {
-      setErrorMessage(getAuthErrorMessage(error));
+      setErrorMessage(error instanceof PasswordMutationApiError
+        ? getAuthErrorMessage(error)
+        : error?.code?.startsWith('auth/')
+          ? getAuthErrorMessage(error)
+          : getApiRequestErrorMessage(error, {
+            timeout: 'Account creation took too long. Please try again.',
+            network: 'Could not connect to the account service. Check your connection and try again.',
+            malformed: 'The account service returned an unreadable response. Please try again.',
+          }));
     } finally {
       setPendingAction('');
     }
@@ -417,6 +435,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
                   autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                   value={password}
                   minLength={mode === 'register' ? 8 : undefined}
+                  maxLength={mode === 'register' ? 256 : undefined}
                   onChange={(event) => setPassword(event.target.value)}
                   required
                 />

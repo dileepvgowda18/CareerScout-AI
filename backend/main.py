@@ -28,7 +28,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from google.auth import exceptions as google_auth_exceptions
 from google.auth.exceptions import DefaultCredentialsError
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from email_otp import (
     BrevoEmailSender,
@@ -39,6 +39,7 @@ from email_otp import (
     OtpStorageError,
     load_hmac_secret,
 )
+from password_policy import validate_password
 from rate_limiting import (
     JobDiscoveryRateLimitMiddleware,
     RateLimitConfig,
@@ -2492,6 +2493,80 @@ def require_registration_otp_user(
     return decoded_token
 
 
+def require_password_change_user(
+    identity: dict = Depends(require_registration_otp_user),
+):
+    uid = identity.get("uid")
+    email = identity.get("email")
+    firebase_claims = identity.get("firebase")
+    if not isinstance(firebase_claims, dict):
+        firebase_claims = {}
+    if (
+        not isinstance(uid, str)
+        or not uid
+        or not isinstance(email, str)
+        or not email
+        or identity.get("email_verified") is not True
+        or firebase_claims.get("sign_in_provider") != "password"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "password-account-required",
+                "message": "A verified email and password account is required.",
+            },
+        )
+
+    auth_time = identity.get("auth_time")
+    auth_age = time.time() - auth_time if (
+        not isinstance(auth_time, bool)
+        and isinstance(auth_time, int)
+    ) else None
+    if (
+        auth_age is None
+        or auth_age < 0
+        or auth_age > 5 * 60
+    ):
+        raise HTTPException(
+            status_code=401,
+            detail={
+                "code": "recent-login-required",
+                "message": "Sign in again before changing your password.",
+            },
+        )
+
+    admin_app = get_firebase_admin_app()
+    try:
+        firebase_user = firebase_auth.get_user(uid, app=admin_app)
+    except firebase_auth.UserNotFoundError as error:
+        raise HTTPException(
+            status_code=401,
+            detail={"code": "firebase-token-invalid", "message": "Firebase account is unavailable."},
+        ) from error
+    except Exception as error:
+        _log_otp_failure("Password-change account lookup failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password change is temporarily unavailable.",
+        ) from error
+
+    if (
+        getattr(firebase_user, "disabled", False)
+        or not _has_password_sign_in_provider(firebase_user)
+        or (getattr(firebase_user, "email", None) or "").casefold() != email.casefold()
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "password-account-required",
+                "message": "A verified email and password account is required.",
+            },
+        )
+
+    _ensure_password_reset_not_pending(admin_app, uid)
+    return {"uid": uid, "admin_app": admin_app}
+
+
 async def require_rate_limited_learning_user(
     user_id: str = Depends(require_firebase_user),
 ):
@@ -2532,6 +2607,44 @@ class PasswordResetOtpVerificationRequest(OtpEmailRequest):
 class PasswordResetCompletionRequest(BaseModel):
     reset_grant: SecretStr = Field(alias="resetGrant", min_length=16, max_length=128)
     new_password: SecretStr = Field(alias="newPassword", min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def enforce_password_policy(cls, value):
+        validate_password(value.get_secret_value())
+        return value
+
+
+class PasswordRegistrationRequest(BaseModel):
+    email: str = Field(max_length=254)
+    password: SecretStr = Field(min_length=8, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value):
+        normalized = value.strip().casefold()
+        if len(normalized) > 254 or not re.fullmatch(
+            r"[^@\s]+@[^@\s]+\.[^@\s]+",
+            normalized,
+        ):
+            raise ValueError("Enter a valid email address.")
+        return normalized
+
+    @field_validator("password")
+    @classmethod
+    def enforce_password_policy(cls, value):
+        validate_password(value.get_secret_value())
+        return value
+
+
+class PasswordChangeRequest(BaseModel):
+    new_password: SecretStr = Field(alias="newPassword", min_length=8, max_length=128)
+
+    @field_validator("new_password")
+    @classmethod
+    def enforce_password_policy(cls, value):
+        validate_password(value.get_secret_value())
+        return value
 
 
 @lru_cache(maxsize=1)
@@ -2593,6 +2706,74 @@ async def _enforce_otp_rate_limit(
         except RateLimitStorageError as error:
             logging.getLogger(__name__).error(
                 "Email OTP rate-limit storage failed: exception_type=%s",
+                _safe_exception_type(error),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Rate limiting is temporarily unavailable.",
+            ) from error
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded. Please retry later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+async def _enforce_password_registration_rate_limit(request, email):
+    client_ip = resolve_client_ip(
+        request.scope,
+        rate_limit_config.trusted_proxy_networks,
+    )
+    checks = (
+        ("email-password-registration-account", email),
+        ("email-password-registration-ip", client_ip),
+    )
+    for scope, subject in checks:
+        try:
+            retry_after = await rate_limiter.check(
+                scope,
+                subject,
+                rate_limit_config.otp_send_limit,
+                rate_limit_config.otp_send_window_seconds,
+            )
+        except RateLimitStorageError as error:
+            logging.getLogger(__name__).error(
+                "Password-registration rate-limit storage failed: exception_type=%s",
+                _safe_exception_type(error),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Rate limiting is temporarily unavailable.",
+            ) from error
+        if retry_after is not None:
+            raise HTTPException(
+                status_code=429,
+                detail="Rate limit exceeded. Please retry later.",
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
+async def _enforce_password_change_rate_limit(request, uid):
+    client_ip = resolve_client_ip(
+        request.scope,
+        rate_limit_config.trusted_proxy_networks,
+    )
+    checks = (
+        ("email-password-change-account", uid),
+        ("email-password-change-ip", client_ip),
+    )
+    for scope, subject in checks:
+        try:
+            retry_after = await rate_limiter.check(
+                scope,
+                subject,
+                rate_limit_config.otp_verify_limit,
+                rate_limit_config.otp_verify_window_seconds,
+            )
+        except RateLimitStorageError as error:
+            logging.getLogger(__name__).error(
+                "Password-change rate-limit storage failed: exception_type=%s",
                 _safe_exception_type(error),
             )
             raise HTTPException(
@@ -2699,6 +2880,33 @@ def _get_registration_otp_context(identity: dict):
     if not email or email.casefold() != token_email.strip().casefold():
         raise HTTPException(status_code=409, detail="The account email changed. Sign in again to continue.")
     return uid, email, admin_app, getattr(firebase_user, "email_verified", False)
+
+
+@app.post("/api/auth/register", status_code=201)
+async def register_password_account(
+    request: FastAPIRequest,
+    body: PasswordRegistrationRequest,
+):
+    await _enforce_password_registration_rate_limit(request, body.email)
+    registration_response = {
+        "message": "If this email can be registered, sign in to continue. Verify your email if prompted."
+    }
+    try:
+        admin_app = get_firebase_admin_app()
+        firebase_auth.create_user(
+            email=body.email,
+            password=body.password.get_secret_value(),
+            app=admin_app,
+        )
+    except firebase_auth.EmailAlreadyExistsError:
+        return registration_response
+    except Exception as error:
+        _log_otp_failure("Password registration failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Account creation is temporarily unavailable.",
+        ) from error
+    return registration_response
 
 
 @app.post("/api/auth/registration/otp/send")
@@ -2889,6 +3097,106 @@ async def verify_password_reset_otp(
     if result.status != "verified" or not result.reset_grant:
         raise _invalid_reset_code()
     return {"resetGrant": result.reset_grant}
+
+
+def _update_password_with_session_revocation(uid, password, admin_app):
+    operation_id = uuid.uuid4().hex
+    lock_now_ms = int(time.time() * 1000)
+    try:
+        firestore_client = firebase_admin.firestore.client(app=admin_app)
+        revocation_document = firestore_client.collection(
+            "auth_session_revocations"
+        ).document(uid)
+        claimed = _claim_password_reset_session_revocation(
+            firestore_client,
+            revocation_document,
+            operation_id,
+            lock_now_ms,
+        )
+    except Exception as error:
+        _log_otp_failure("Password-change session lock failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password change is temporarily unavailable. Sign in again and retry.",
+        ) from error
+    if not claimed:
+        raise HTTPException(
+            status_code=503,
+            detail="Password change is temporarily unavailable. Sign in again and retry.",
+        )
+
+    auth_mutation_started = False
+    try:
+        if not _verify_password_reset_session_lock(
+            firestore_client,
+            revocation_document,
+            operation_id,
+        ):
+            raise RuntimeError("Password-change operation lock was lost.")
+        auth_mutation_started = True
+        firebase_auth.update_user(uid, password=password, app=admin_app)
+        if not _verify_password_reset_session_lock(
+            firestore_client,
+            revocation_document,
+            operation_id,
+        ):
+            raise RuntimeError("Password-change operation lock was lost.")
+        firebase_auth.revoke_refresh_tokens(uid, app=admin_app)
+        if not _verify_password_reset_session_lock(
+            firestore_client,
+            revocation_document,
+            operation_id,
+        ):
+            raise RuntimeError("Password-change operation lock was lost.")
+        firebase_user = firebase_auth.get_user(uid, app=admin_app)
+        valid_after_ms = getattr(firebase_user, "tokens_valid_after_timestamp", None)
+        if (
+            isinstance(valid_after_ms, bool)
+            or not isinstance(valid_after_ms, int)
+            or valid_after_ms <= 0
+        ):
+            raise RuntimeError("Firebase did not provide a valid token revocation timestamp.")
+        if not _finalize_password_reset_session_revocation(
+            firestore_client,
+            revocation_document,
+            operation_id,
+            valid_after_ms,
+        ):
+            raise RuntimeError("Password-change operation lock was lost.")
+    except Exception as error:
+        if auth_mutation_started:
+            logging.getLogger(__name__).error(
+                "Password-change ownership retained: category=auth-mutation-outcome-unknown"
+            )
+        else:
+            try:
+                _release_password_reset_session_lock(
+                    firestore_client,
+                    revocation_document,
+                    operation_id,
+                )
+            except Exception as release_error:
+                _log_otp_failure("Password-change session lock release failed", release_error)
+        _log_otp_failure("Firebase password change failed", error)
+        raise HTTPException(
+            status_code=503,
+            detail="Password change is temporarily unavailable. Sign in again and retry.",
+        ) from error
+
+
+@app.post("/api/auth/password/change")
+async def change_password(
+    request: FastAPIRequest,
+    body: PasswordChangeRequest,
+    identity: dict = Depends(require_password_change_user),
+):
+    await _enforce_password_change_rate_limit(request, identity["uid"])
+    _update_password_with_session_revocation(
+        identity["uid"],
+        body.new_password.get_secret_value(),
+        identity["admin_app"],
+    )
+    return {"message": "Password changed successfully."}
 
 
 @app.post("/api/auth/password-reset/complete")

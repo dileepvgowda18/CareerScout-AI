@@ -3,6 +3,7 @@ import {
   createVerifiedAccount,
   installNetworkBoundary,
   signInThroughApp,
+  updateEmulatorPassword,
 } from './support.js';
 
 const API_ORIGIN = 'http://127.0.0.1:8000';
@@ -32,13 +33,28 @@ async function mockPasswordResetBackend(page, {
         headers: {
           ...corsHeaders,
           'Access-Control-Allow-Methods': 'POST',
-          'Access-Control-Allow-Headers': 'content-type',
+          'Access-Control-Allow-Headers': 'authorization,content-type',
         },
       });
       return;
     }
     if (url.pathname === '/api/health') {
       await route.fulfill({ json: { status: 'ok' }, headers: corsHeaders });
+      return;
+    }
+
+    if (url.pathname === '/api/auth/password/change') {
+      expect(request.method()).toBe('POST');
+      const idToken = request.headers().authorization?.replace(/^Bearer /, '');
+      expect(idToken).toBeTruthy();
+      const body = request.postDataJSON();
+      requests.push({ action: 'change', body });
+      await updateEmulatorPassword(idToken, body.newPassword);
+      await route.fulfill({
+        status: 200,
+        headers: corsHeaders,
+        json: { message: 'Password changed successfully.' },
+      });
       return;
     }
 
@@ -160,6 +176,12 @@ test('signed-out reset sends a generic OTP, validates code and password, then co
   await confirmation.fill('short');
   await page.getByRole('button', { name: 'Reset password' }).click();
   await expect(page.getByRole('alert')).toContainText('8 to 128 characters');
+
+  await newPassword.fill('weak-password-123!');
+  await confirmation.fill('weak-password-123!');
+  await page.getByRole('button', { name: 'Reset password' }).click();
+  await expect(page.getByRole('alert')).toContainText('uppercase');
+  expect(requests.some(({ action }) => action === 'complete')).toBe(false);
 
   await newPassword.fill('Reset-Password-123');
   await confirmation.fill('Reset-Password-456');
@@ -290,8 +312,8 @@ test('expired OTP and reset grant are rejected without exposing account details'
   expect(requests.some(({ action }) => action === 'complete')).toBe(true);
 });
 
-test('Settings exposes OTP reset without signing out and retains the current-password change flow', async ({ page }) => {
-  await mockPasswordResetBackend(page);
+test('Settings preserves OTP reset and changes passwords through the authenticated backend', async ({ page }) => {
+  const requests = await mockPasswordResetBackend(page);
   const account = await createVerifiedAccount();
   await signInThroughApp(page, account);
   await page.goto('/#settings');
@@ -304,9 +326,20 @@ test('Settings exposes OTP reset without signing out and retains the current-pas
   await page.getByRole('button', { name: 'Back to password settings' }).click();
 
   await page.getByLabel('Current password').fill(account.password);
+  await page.getByLabel('New password', { exact: true }).fill('weak-password-123!');
+  await page.getByLabel('Confirm new password', { exact: true }).fill('weak-password-123!');
+  await page.getByRole('button', { name: 'Change password' }).click();
+  await expect(page.getByRole('alert')).toContainText('uppercase');
+  expect(requests.some(({ action }) => action === 'change')).toBe(false);
+
   await page.getByLabel('New password', { exact: true }).fill('Changed-Password-123');
   await page.getByLabel('Confirm new password', { exact: true }).fill('Changed-Password-123');
   await page.getByRole('button', { name: 'Change password' }).click();
-  await expect(page.getByRole('status')).toContainText('Your password was changed.');
+  await expect(page.getByRole('textbox', { name: 'Email address' })).toBeVisible();
+  expect(requests.some(({ action }) => action === 'change')).toBe(true);
+
+  await page.getByLabel('Email address').fill(account.email);
+  await page.getByLabel('Password').fill('Changed-Password-123');
+  await page.locator('.auth-page').getByRole('button', { name: 'Sign In', exact: true }).click();
   await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
 });
