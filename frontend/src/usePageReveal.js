@@ -225,7 +225,32 @@ const REVEAL_SELECTOR = [
 
 function isInViewport(element) {
   const bounds = element.getBoundingClientRect();
-  return bounds.bottom > 0 && bounds.top < window.innerHeight;
+  const visibleBounds = {
+    left: Math.max(bounds.left, 0),
+    top: Math.max(bounds.top, 0),
+    right: Math.min(bounds.right, window.innerWidth),
+    bottom: Math.min(bounds.bottom, window.innerHeight),
+  };
+
+  for (let ancestor = element.parentElement; ancestor && ancestor !== document.documentElement; ancestor = ancestor.parentElement) {
+    const style = window.getComputedStyle(ancestor);
+    const clipsX = style.overflowX !== 'visible';
+    const clipsY = style.overflowY !== 'visible';
+    if (!clipsX && !clipsY) continue;
+
+    const clipBounds = ancestor.getBoundingClientRect();
+    if (clipsX) {
+      visibleBounds.left = Math.max(visibleBounds.left, clipBounds.left);
+      visibleBounds.right = Math.min(visibleBounds.right, clipBounds.right);
+    }
+    if (clipsY) {
+      visibleBounds.top = Math.max(visibleBounds.top, clipBounds.top);
+      visibleBounds.bottom = Math.min(visibleBounds.bottom, clipBounds.bottom);
+    }
+    if (visibleBounds.right <= visibleBounds.left || visibleBounds.bottom <= visibleBounds.top) return false;
+  }
+
+  return visibleBounds.right > visibleBounds.left && visibleBounds.bottom > visibleBounds.top;
 }
 
 function usePageReveal(rootSelector) {
@@ -264,6 +289,7 @@ function usePageReveal(rootSelector) {
       fallbackTimer = window.setTimeout(() => {
         fallbackTimer = undefined;
         revealPendingInViewport();
+        if (targets.size) scheduleFallback();
       }, 1600);
     };
 
@@ -279,18 +305,16 @@ function usePageReveal(rootSelector) {
     }, { threshold: 0, rootMargin: '0px 0px 8% 0px' });
 
     const observeTargets = (container) => {
-      if (container.matches?.(REVEAL_SELECTOR) && !container.dataset.scrollReveal) {
-        container.dataset.scrollReveal = 'pending';
-        targets.add(container);
-        intersectionObserver.observe(container);
-      }
-
-      container.querySelectorAll?.(REVEAL_SELECTOR).forEach((element) => {
-        if (element.dataset.scrollReveal) return;
-        element.dataset.scrollReveal = 'pending';
+      const observe = (element) => {
+        if (element.dataset.scrollReveal && element.dataset.scrollReveal !== 'pending') return;
+        if (!element.dataset.scrollReveal) element.dataset.scrollReveal = 'pending';
+        if (targets.has(element)) return;
         targets.add(element);
         intersectionObserver.observe(element);
-      });
+      };
+
+      if (container.matches?.(REVEAL_SELECTOR)) observe(container);
+      container.querySelectorAll?.(REVEAL_SELECTOR).forEach(observe);
 
       if (targets.size) scheduleFallback();
     };
@@ -301,10 +325,28 @@ function usePageReveal(rootSelector) {
 
     const mutationObserver = new MutationObserver((records) => {
       records.forEach((record) => {
+        record.removedNodes.forEach((node) => {
+          if (node.nodeType !== 1) return;
+          const removedTargets = [];
+          if (targets.has(node)) removedTargets.push(node);
+          node.querySelectorAll?.('[data-scroll-reveal="pending"]').forEach((element) => {
+            if (targets.has(element)) removedTargets.push(element);
+          });
+          removedTargets.forEach((element) => {
+            targets.delete(element);
+            intersectionObserver.unobserve(element);
+          });
+        });
         record.addedNodes.forEach((node) => {
           if (node.nodeType === 1) observeTargets(node);
         });
       });
+      if (!targets.size && fallbackTimer) {
+        window.clearTimeout(fallbackTimer);
+        fallbackTimer = undefined;
+      } else if (targets.size) {
+        scheduleFallback();
+      }
     });
     mutationObserver.observe(root, { childList: true, subtree: true });
 

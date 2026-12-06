@@ -311,6 +311,23 @@ test('career explorer reveals its heading and staggered role cards with animated
     .toHaveAttribute('data-scroll-reveal', 'visible');
   await expect.poll(() => page.evaluate(() => window.__careerExplorerAnimationTargets))
     .toEqual(expect.arrayContaining(['plan-heading', 'plan-step-content', 'plan-step-details', 'plan-milestone']));
+
+  const lastRoleContent = roles.last().locator('small');
+  await expect(lastRoleContent).toHaveAttribute('data-scroll-reveal', 'pending');
+  const roleList = explorer.locator('.career-explorer-role-list');
+  await roleList.scrollIntoViewIfNeeded();
+  await roleList.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+  });
+  await expect(lastRoleContent).toHaveAttribute('data-scroll-reveal', 'visible');
+  await roleList.evaluate((element) => {
+    element.scrollTop = 0;
+  });
+  await explorer.getByLabel('Search careers').fill('data analyst');
+  const filteredRole = roles.first();
+  await expect(filteredRole).toContainText('Data Analyst');
+  await expect(filteredRole).toHaveAttribute('data-scroll-reveal', 'visible');
+  await explorer.getByLabel('Search careers').fill('');
 });
 
 test('career dashboard lower sections reveal after the fallback timeout', async ({ page }, testInfo) => {

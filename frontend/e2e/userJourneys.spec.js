@@ -58,6 +58,25 @@ async function revealVisiblePendingTargets(page, pageSelector) {
     await page.evaluate((scrollTop) => window.scrollTo({ top: scrollTop, behavior: 'instant' }), top);
     await page.waitForTimeout(120);
   }
+  await page.locator(pageSelector).first().evaluate(async (root) => {
+    const scrollableContainers = [...root.querySelectorAll('*')].filter((element) => {
+      const style = window.getComputedStyle(element);
+      return element.scrollHeight > element.clientHeight
+        && (style.overflowY === 'auto' || style.overflowY === 'scroll');
+    });
+
+    for (const container of scrollableContainers) {
+      const maxScroll = container.scrollHeight - container.clientHeight;
+      const step = Math.max(1, container.clientHeight - 40);
+      for (let top = 0; top <= maxScroll; top += step) {
+        container.scrollTop = top;
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      }
+      container.scrollTop = maxScroll;
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      container.scrollTop = 0;
+    }
+  });
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.waitForTimeout(200);
 }
