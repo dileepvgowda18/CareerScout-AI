@@ -79,7 +79,7 @@ The status below describes the current implementation, not a guarantee of accura
 **Purpose**
 
 - Authenticate users and restrict student-facing pages to accepted sign-in states.
-
+ 
 **Key Features**
 
 - Firebase email/password registration and sign-in.
