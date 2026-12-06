@@ -893,7 +893,7 @@ The tracked `frontend/.env.emulator.example` contains fake Firebase client value
 `npm run test:emulator` requires a working Java installation and emulator downloads; if unavailable, the integration suite cannot run and should be reported as blocked rather than passed. These tests do not contact production Firebase or replace a separate staging integration check.
 
 ### 12.2 Backend Variables
-
+ 
 | Variable | Purpose | Required / Optional |
 | --- | --- | --- |
 | `FIREBASE_PROJECT_ID` | Firebase Admin token-verification and Firestore project. | Required for Learning Resources and email OTP routes |
