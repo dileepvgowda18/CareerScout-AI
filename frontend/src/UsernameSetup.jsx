@@ -4,6 +4,7 @@ import { doc, setDoc } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
 import { isValidUsername } from './settingsUtils.js';
+import AppIcon from './AppIcon.jsx';
 
 export { isValidUsername } from './settingsUtils.js';
 
@@ -48,8 +49,11 @@ function UsernameSetup({ user, onSaved }) {
   }
 
   return (
-    <section className="auth-page" aria-labelledby="username-title">
+    <section className="auth-page auth-feature-page" aria-labelledby="username-title">
       <div className="auth-panel">
+        <div className="auth-feature-icon" aria-hidden="true">
+          <AppIcon name="user" size={23} />
+        </div>
         <div className="auth-heading">
           <p className="eyebrow"><span className="eyebrow-dot" /> Your CareerScout account</p>
           <h1 id="username-title">Choose your username</h1>

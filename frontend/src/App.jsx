@@ -4,15 +4,25 @@ import AuthPanel from './AuthPanel.jsx';
 import CursorEffect from './CursorEffect.jsx';
 import { auth } from './firebase.js';
 import PageContent from './PageContent.js';
-import { getPageFromHash, pageHashes } from './pageRoutes.js';
+import {
+  getPageFromHash,
+  isTemporarilyHiddenPageHash,
+  pageHashes,
+  temporarilyHiddenPageKeys,
+} from './pageRoutes.js';
 import { focusNavigationContent } from './navigationAccessibility.js';
 import { isValidUsername, readThemePreference, writeThemePreference } from './settingsUtils.js';
 import { getApiBaseUrl } from './environmentConfig.js';
+import AppIcon from './AppIcon.jsx';
 
 const SettingsPage = lazy(() => import('./SettingsPage.jsx'));
 const StudentProfile = lazy(() => import('./StudentProfile.jsx'));
 const CareerRecommendations = lazy(() => import('./CareerRecommendations.jsx'));
 const SkillGapLearning = lazy(() => import('./SkillGapLearning.jsx'));
+const LearningHub = lazy(() => import('./LearningHub.jsx'));
+const InterviewStudio = lazy(() => import('./InterviewStudio.jsx'));
+const InterviewQuestionBank = lazy(() => import('./InterviewQuestionBank.jsx'));
+const OverviewDashboard = lazy(() => import('./OverviewDashboard.jsx'));
 const JobMatchAnalyzer = lazy(() => import('./JobMatchAnalyzer.jsx'));
 const JobApplicationTracker = lazy(() => import('./JobApplicationTracker.jsx'));
 const JobDiscovery = lazy(() => import('./JobDiscovery.jsx'));
@@ -29,30 +39,31 @@ const highlights = [
   },
   {
     number: '02',
-    title: 'Skill gap analysis',
-    description: 'See what you already bring and what to learn next.',
+    title: 'Career recommendations',
+    description: 'Compare career paths informed by your profile.',
   },
   {
     number: '03',
-    title: 'Personalized learning',
-    description: 'Find video lessons for the skills in your chosen career path.',
+    title: 'Job discovery',
+    description: 'Find opportunities that align with your career direction.',
   },
   {
     number: '04',
-    title: 'Progress tracking',
-    description: 'Mark skills complete and keep your learning momentum visible.',
+    title: 'Application tracking',
+    description: 'Keep your job applications and follow-ups organized.',
   },
 ];
 
 const workflowSteps = [
   'Build your profile',
   'Explore careers',
-  'Learn skills',
-  'Track progress',
+  'Find opportunities',
+  'Track applications',
 ];
 
 const profilePageKeys = new Set(['profile', 'profileEdit', 'profileHistory']);
-const protectedPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'learning', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings', 'username']);
+const careerSidebarPages = new Set([...profilePageKeys, 'recommendations', 'learning', 'learningResources', 'jobDiscovery', 'jobMatch', 'resume', 'jobTracker']);
+const protectedPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'learning', 'learningResources', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings', 'username']);
 
 function hasVerifiedAccess(user) {
   return Boolean(user && (
@@ -76,15 +87,21 @@ function App() {
   const [authNotice, setAuthNotice] = useState('');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [expandedSidebarGroups, setExpandedSidebarGroups] = useState(() => {
+    return {
+      career: true,
+    };
+  });
   const [learningFocus, setLearningFocus] = useState({ skill: '', careerPath: '' });
   const [pendingDestination, setPendingDestination] = useState('');
   const [discoveryListing, setDiscoveryListing] = useState(null);
   const [trackerPrefill, setTrackerPrefill] = useState(null);
 
   function navigate(page, { replace = false } = {}) {
-    const routeHash = pageHashes[page] ?? '';
+    const destination = temporarilyHiddenPageKeys.includes(page) ? 'dashboard' : page;
+    const routeHash = pageHashes[destination] ?? '';
     const currentHash = window.location.hash;
-    setCurrentPage(page);
+    setCurrentPage(destination);
     setNavigationRevision((revision) => revision + 1);
     setMobileNavOpen(false);
     if (currentHash !== routeHash) {
@@ -94,11 +111,16 @@ function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
+  function openLearningForSkill(skill = '', careerPath = '') {
+    setLearningFocus({ skill, careerPath });
+    navigate('learning');
+  }
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.querySelector('meta[name="theme-color"]')?.setAttribute(
       'content',
-      theme === 'dark' ? '#050505' : '#f7f7f2',
+      theme === 'dark' ? '#050505' : '#f8f7fb',
     );
     writeThemePreference(theme);
   }, [theme]);
@@ -181,11 +203,21 @@ function App() {
 
   useEffect(() => {
     function syncPageFromLocation() {
-      setCurrentPage(getPageFromHash(window.location.hash));
+      const currentHash = window.location.hash;
+      const nextPage = getPageFromHash(currentHash);
+      if (isTemporarilyHiddenPageHash(currentHash)) {
+        const nextUrl = `${window.location.pathname}${window.location.search}${pageHashes[nextPage]}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+      setCurrentPage(nextPage);
       setMobileNavOpen(false);
       setNavigationRevision((revision) => revision + 1);
     }
 
+    if (isTemporarilyHiddenPageHash(window.location.hash)) {
+      const nextUrl = `${window.location.pathname}${window.location.search}${pageHashes.dashboard}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
     window.addEventListener('hashchange', syncPageFromLocation);
     window.addEventListener('popstate', syncPageFromLocation);
     return () => {
@@ -266,15 +298,21 @@ function App() {
     disconnected: 'Backend Disconnected',
   }[apiStatus];
 
-  const appShellPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'learning', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings']);
+  const appShellPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'learning', 'learningResources', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings']);
   const isAuthenticatedAppView = hasVerifiedAccess(authUser) && usernameStatus === 'ready' && appShellPages.has(currentPage);
   const currentPageTitle = {
-    dashboard: 'Dashboard',
+    overview: 'Overview',
+    dashboard: 'Career Dashboard',
     profile: 'Student Profile',
     profileEdit: 'Create / Edit Profile',
     profileHistory: 'Profile History',
     recommendations: 'Career Recommendations',
     learning: 'Skill Gap & Learning Resources',
+    learningResources: 'Skill Gap & Learning Resources',
+    learningHub: 'Learning Hub',
+    learningDashboard: 'Learning Dashboard',
+    interviewStudio: 'Learning Dashboard',
+    questionBank: 'Interview Question Bank',
     jobMatch: 'AI Job Match Analyzer',
     jobTracker: 'Job Application Tracker',
     jobDiscovery: 'Job Discovery',
@@ -284,35 +322,90 @@ function App() {
 
   const sidebarSections = [
     {
+      id: 'workspace',
       title: 'Workspace',
+      type: 'single',
       items: [
-        { key: 'dashboard', label: 'Dashboard', hash: pageHashes.dashboard },
+        { key: 'dashboard', label: 'Career Dashboard', icon: 'dashboard' },
       ],
     },
     {
-      title: 'Career Growth',
+      id: 'career-job',
+      group: 'career',
+      title: 'Career & Job',
+      icon: 'briefcase',
+      type: 'collapsible',
       items: [
-        { key: 'profile', label: 'Student Profile', hash: pageHashes.profile },
-        { key: 'recommendations', label: 'Career Recommendations', hash: pageHashes.recommendations },
-        { key: 'learning', label: 'Skill Gap & Learning Resources', hash: pageHashes.learning },
+        { key: 'profile', label: 'Student Profile', icon: 'user' },
+        { key: 'recommendations', label: 'Career Recommendations', icon: 'target' },
+        { key: 'learning', label: 'Skill Gap & Learning Resources', icon: 'chart' },
+        { key: 'jobDiscovery', label: 'Job Discovery', icon: 'search' },
+        { key: 'jobMatch', label: 'AI Job Match Analyzer', icon: 'chart' },
+        { key: 'jobTracker', label: 'Job Application Tracker', icon: 'checklist' },
+        { key: 'resume', label: 'Resume Builder', icon: 'file' },
+        { key: 'careerRoadmap', label: 'Career Roadmap', icon: 'map', comingSoon: true },
       ],
     },
     {
-      title: 'Job Search',
-      items: [
-        { key: 'jobDiscovery', label: 'Job Discovery', hash: pageHashes.jobDiscovery },
-        { key: 'jobMatch', label: 'AI Job Match Analyzer', hash: pageHashes.jobMatch },
-        { key: 'jobTracker', label: 'Job Application Tracker', hash: pageHashes.jobTracker },
-        { key: 'resume', label: 'Resume Builder', hash: pageHashes.resume },
-      ],
-    },
-    {
+      id: 'account',
       title: 'Account',
+      type: 'single',
       items: [
-        { key: 'settings', label: 'Settings', hash: pageHashes.settings },
+        { key: 'settings', label: 'Settings', icon: 'settings' },
       ],
     },
   ];
+
+  function renderSidebarItems(section, groupExpanded = true) {
+    return section.items.map((item) => {
+      const active = item.key === 'profile'
+        ? profilePageKeys.has(currentPage)
+        : item.key === 'learning'
+          ? currentPage === 'learning' || currentPage === 'learningResources'
+          : currentPage === item.key;
+
+      if (item.comingSoon) {
+        return (
+          <div
+            className="sidebar-link sidebar-link--coming-soon"
+            key={item.key}
+            aria-disabled="true"
+            aria-label={`${item.label}, Coming Soon`}
+            title={sidebarCollapsed ? `${item.label} — Coming Soon` : undefined}
+          >
+            <AppIcon name={item.icon} size={18} />
+            <span className="sidebar-link__label">{item.label}</span>
+            {!sidebarCollapsed && <span className="sidebar-coming-soon">Coming Soon</span>}
+          </div>
+        );
+      }
+
+      return (
+        <button
+          key={item.key}
+          type="button"
+          className={`sidebar-link${active ? ' is-active' : ''}`}
+          aria-current={active ? 'page' : undefined}
+          aria-label={sidebarCollapsed ? item.label : undefined}
+          title={sidebarCollapsed ? item.label : undefined}
+          tabIndex={groupExpanded ? 0 : -1}
+          onClick={() => {
+            openProtectedPage(item.key, item.label);
+            setMobileNavOpen(false);
+          }}
+        >
+          <AppIcon name={item.icon} size={18} />
+          <span className="sidebar-link__label">{item.label}</span>
+        </button>
+      );
+    });
+  }
+
+  useEffect(() => {
+    if (careerSidebarPages.has(currentPage)) {
+      setExpandedSidebarGroups((current) => ({ ...current, career: true }));
+    }
+  }, [currentPage]);
 
   useEffect(() => {
     if (!mobileNavOpen) return undefined;
@@ -402,32 +495,44 @@ function App() {
 
             <div id="app-sidebar-navigation" className="app-sidebar__nav" aria-label="Sidebar navigation">
               {sidebarSections.map((section) => (
-                <div className="sidebar-section" key={section.title}>
-                  {!sidebarCollapsed && <p className="sidebar-section-title">{section.title}</p>}
-                  <nav className="sidebar-links" aria-label={section.title}>
-                    {section.items.map((item) => {
-                      const active = item.key === 'profile'
-                        ? profilePageKeys.has(currentPage)
-                        : currentPage === item.key;
-                      return (
-                        <button
-                          key={item.key}
-                          type="button"
-                          className={`sidebar-link${active ? ' is-active' : ''}`}
-                          aria-current={active ? 'page' : undefined}
-                          title={sidebarCollapsed ? item.label : undefined}
-                          onClick={() => {
-                            if (item.key === 'learning') {
-                              setLearningFocus({ skill: '', careerPath: '' });
-                            }
-                            openProtectedPage(item.key, item.label);
-                          }}
-                        >
-                          <span className="sidebar-link__label">{item.label}</span>
-                        </button>
-                      );
-                    })}
-                  </nav>
+                <div className={`sidebar-section${section.type === 'collapsible' ? ' sidebar-section--collapsible' : ''}`} key={section.id}>
+                  {section.type === 'collapsible' ? (
+                    <>
+                      <button
+                        className="sidebar-link sidebar-section-title sidebar-group-toggle"
+                        type="button"
+                        aria-label={`Toggle ${section.title}`}
+                        aria-expanded={expandedSidebarGroups[section.group]}
+                        aria-controls={`${section.id}-items`}
+                        title={sidebarCollapsed ? section.title : undefined}
+                        onClick={() => setExpandedSidebarGroups((current) => ({
+                          ...current,
+                          [section.group]: !current[section.group],
+                        }))}
+                      >
+                        <AppIcon name={section.icon} size={16} />
+                        <span className="sidebar-group-label">{section.title}</span>
+                        {!sidebarCollapsed && <span className="sidebar-group-chevron" aria-hidden="true">{expandedSidebarGroups[section.group] ? '−' : '+'}</span>}
+                      </button>
+                      <div
+                        id={`${section.id}-items`}
+                        className={`sidebar-group-panel${expandedSidebarGroups[section.group] ? ' is-open' : ''}`}
+                        aria-label={section.title}
+                        aria-hidden={!expandedSidebarGroups[section.group]}
+                      >
+                        <nav className="sidebar-links" aria-label={`${section.title} pages`}>
+                          {renderSidebarItems(section, expandedSidebarGroups[section.group])}
+                        </nav>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {!sidebarCollapsed && <p className="sidebar-section-title">{section.title}</p>}
+                      <nav className="sidebar-links" aria-label={section.title}>
+                        {renderSidebarItems(section)}
+                      </nav>
+                    </>
+                  )}
                 </div>
               ))}
             </div>
@@ -473,7 +578,29 @@ function App() {
             {authNotice && <p className="auth-global-notice" role="alert">{authNotice}</p>}
             <div className="app-content">
               <PageContent pageKey={currentPage}>
-              {currentPage === 'dashboard' && hasVerifiedAccess(authUser) ? (
+              {currentPage === 'overview' && hasVerifiedAccess(authUser) ? (
+                <OverviewDashboard
+                  user={authUser}
+                  username={studentUsername}
+                  onOpenLearningDashboard={() => navigate('learningDashboard')}
+                  onOpenCareerDashboard={() => navigate('dashboard')}
+                  onOpenProfile={() => navigate('profile')}
+                  onOpenRecommendations={() => navigate('recommendations')}
+                  onOpenJobDiscovery={() => navigate('jobDiscovery')}
+                  onOpenJobMatch={() => navigate('jobMatch')}
+                  onOpenJobTracker={() => navigate('jobTracker')}
+                  onOpenResume={() => navigate('resume')}
+                  onOpenSkillGapLearning={() => navigate('learning')}
+                />
+              ) : currentPage === 'learningDashboard' && hasVerifiedAccess(authUser) ? (
+                <InterviewStudio
+                  user={authUser}
+                  username={studentUsername}
+                  onSkillGapAnalysis={() => navigate('learning')}
+                  onOpenCareerDashboard={() => navigate('dashboard')}
+                  onOpenProfile={() => navigate('profile')}
+                />
+              ) : currentPage === 'dashboard' && hasVerifiedAccess(authUser) ? (
                 <StudentDashboard
                   user={authUser}
                   username={studentUsername}
@@ -484,10 +611,6 @@ function App() {
                   onOpenJobTracker={() => navigate('jobTracker')}
                   onOpenJobDiscovery={() => navigate('jobDiscovery')}
                   onOpenJobMatch={() => navigate('jobMatch')}
-                  onContinueLearning={(skill, careerPath) => {
-                    setLearningFocus({ skill, careerPath });
-                    navigate('learning');
-                  }}
                 />
               ) : profilePageKeys.has(currentPage) && hasVerifiedAccess(authUser) ? (
                 <StudentProfile
@@ -513,22 +636,32 @@ function App() {
                   user={authUser}
                   onOpenProfile={() => navigate('profile')}
                   onRequestSignIn={() => openAuthPage('login')}
-                  onContinueLearning={(skill, careerPath) => {
-                    setLearningFocus({ skill, careerPath });
-                    navigate('learning');
-                  }}
+                  onContinueLearning={openLearningForSkill}
                 />
-              ) : currentPage === 'learning' && hasVerifiedAccess(authUser) ? (
+              ) : (currentPage === 'learning' || currentPage === 'learningResources') && hasVerifiedAccess(authUser) ? (
                 <SkillGapLearning user={authUser} onRequestSignIn={() => openAuthPage('login')} focusSkill={learningFocus.skill} focusCareerPath={learningFocus.careerPath} />
+              ) : currentPage === 'learningHub' && hasVerifiedAccess(authUser) ? (
+                <LearningHub
+                  user={authUser}
+                  onOpenSkillGapLearning={() => navigate('learning')}
+                  onOpenCareerRecommendations={() => navigate('recommendations')}
+                  onOpenProfile={() => navigate('profile')}
+                />
+              ) : (currentPage === 'interviewStudio') && hasVerifiedAccess(authUser) ? (
+                <InterviewStudio
+                  user={authUser}
+                  username={studentUsername}
+                  onSkillGapAnalysis={() => navigate('learning')}
+                  onOpenCareerDashboard={() => navigate('dashboard')}
+                  onOpenProfile={() => navigate('profile')}
+                />
+              ) : currentPage === 'questionBank' && hasVerifiedAccess(authUser) ? (
+                <InterviewQuestionBank key={authUser.uid} user={authUser} onBackToStudio={() => navigate('learningDashboard')} />
               ) : currentPage === 'jobDiscovery' && hasVerifiedAccess(authUser) ? (
                 <JobDiscovery
                   key={authUser.uid}
                   user={authUser}
                   onBack={() => navigate('dashboard')}
-                  onContinueLearning={(skill) => {
-                    setLearningFocus({ skill, careerPath: '' });
-                    openProtectedPage('learning', 'Skill Gap & Learning Resources');
-                  }}
                   onAnalyzeJob={(listing) => {
                     setDiscoveryListing(listing);
                     setTrackerPrefill(null);
@@ -539,16 +672,14 @@ function App() {
                     setTrackerPrefill(prefill);
                     navigate('jobTracker');
                   }}
+                  onContinueLearning={(skill) => openLearningForSkill(skill)}
                 />
               ) : currentPage === 'jobMatch' && hasVerifiedAccess(authUser) ? (
                 <JobMatchAnalyzer
                   user={authUser}
                   initialJobDescription={discoveryListing?.description || ''}
                   onBack={() => navigate(discoveryListing ? 'jobDiscovery' : 'dashboard')}
-                  onContinueLearning={(skill) => {
-                    setLearningFocus({ skill, careerPath: '' });
-                    openProtectedPage('learning', 'Skill Gap & Learning Resources');
-                  }}
+                  onContinueLearning={(skill) => openLearningForSkill(skill)}
                 />
               ) : currentPage === 'jobTracker' && hasVerifiedAccess(authUser) ? (
                 <JobApplicationTracker
@@ -647,10 +778,6 @@ function App() {
               onOpenJobTracker={() => navigate('jobTracker')}
               onOpenJobDiscovery={() => navigate('jobDiscovery')}
               onOpenJobMatch={() => navigate('jobMatch')}
-              onContinueLearning={(skill, careerPath) => {
-                setLearningFocus({ skill, careerPath });
-                navigate('learning');
-              }}
             />
           ) : profilePageKeys.has(currentPage) && hasVerifiedAccess(authUser) ? (
             <StudentProfile
@@ -676,22 +803,32 @@ function App() {
               user={authUser}
               onOpenProfile={() => navigate('profile')}
               onRequestSignIn={() => openAuthPage('login')}
-              onContinueLearning={(skill, careerPath) => {
-                setLearningFocus({ skill, careerPath });
-                navigate('learning');
-              }}
+              onContinueLearning={openLearningForSkill}
             />
-          ) : currentPage === 'learning' && hasVerifiedAccess(authUser) ? (
+          ) : (currentPage === 'learning' || currentPage === 'learningResources') && hasVerifiedAccess(authUser) ? (
             <SkillGapLearning user={authUser} onRequestSignIn={() => openAuthPage('login')} focusSkill={learningFocus.skill} focusCareerPath={learningFocus.careerPath} />
+          ) : currentPage === 'learningHub' && hasVerifiedAccess(authUser) ? (
+            <LearningHub
+              user={authUser}
+              onOpenSkillGapLearning={() => navigate('learning')}
+              onOpenCareerRecommendations={() => navigate('recommendations')}
+              onOpenProfile={() => navigate('profile')}
+            />
+          ) : currentPage === 'interviewStudio' && hasVerifiedAccess(authUser) ? (
+            <InterviewStudio
+              user={authUser}
+              username={studentUsername}
+              onSkillGapAnalysis={() => navigate('learning')}
+              onOpenCareerDashboard={() => navigate('dashboard')}
+              onOpenProfile={() => navigate('profile')}
+            />
+          ) : currentPage === 'questionBank' && hasVerifiedAccess(authUser) ? (
+            <InterviewQuestionBank key={authUser.uid} user={authUser} onBackToStudio={() => navigate('learningDashboard')} />
           ) : currentPage === 'jobDiscovery' && hasVerifiedAccess(authUser) ? (
             <JobDiscovery
               key={authUser.uid}
               user={authUser}
               onBack={() => navigate('dashboard')}
-              onContinueLearning={(skill) => {
-                setLearningFocus({ skill, careerPath: '' });
-                openProtectedPage('learning', 'Skill Gap & Learning Resources');
-              }}
               onAnalyzeJob={(listing) => {
                 setDiscoveryListing(listing);
                 setTrackerPrefill(null);
@@ -702,16 +839,14 @@ function App() {
                 setTrackerPrefill(prefill);
                 navigate('jobTracker');
               }}
+              onContinueLearning={(skill) => openLearningForSkill(skill)}
             />
           ) : currentPage === 'jobMatch' && hasVerifiedAccess(authUser) ? (
             <JobMatchAnalyzer
               user={authUser}
               initialJobDescription={discoveryListing?.description || ''}
               onBack={() => navigate(discoveryListing ? 'jobDiscovery' : 'dashboard')}
-              onContinueLearning={(skill) => {
-                setLearningFocus({ skill, careerPath: '' });
-                openProtectedPage('learning', 'Skill Gap & Learning Resources');
-              }}
+              onContinueLearning={(skill) => openLearningForSkill(skill)}
             />
           ) : currentPage === 'jobTracker' && hasVerifiedAccess(authUser) ? (
             <JobApplicationTracker

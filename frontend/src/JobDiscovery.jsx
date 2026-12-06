@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 import {
   DEFAULT_JOB_DISCOVERY_TIMEOUT_MS,
   getApiBaseUrl,
@@ -824,15 +825,17 @@ export function JobDiscovery({
   }
 
   return (
-    <section className="job-discovery-page" aria-labelledby="job-discovery-title">
-      <header className="job-discovery-header">
-        <div>
-          <p className="eyebrow"><span className="eyebrow-dot" /> Find your next step</p>
-          <h1 id="job-discovery-title">Discover Your Next Opportunity</h1>
-          <p>Search company roles across technology, business, engineering, and early-career opportunities.</p>
-        </div>
-        {onBack && <button className="button button-secondary" type="button" onClick={onBack}>Back to Dashboard</button>}
-      </header>
+    <section className="job-discovery-page feature-page feature-page--teal" aria-labelledby="job-discovery-title">
+      <FeaturePageIntro
+        icon="search"
+        tone="teal"
+        className="job-discovery-header"
+        aside={onBack && <button className="button button-secondary" type="button" onClick={onBack}>Back to Dashboard</button>}
+      >
+        <p className="eyebrow"><span className="eyebrow-dot" /> Find your next step</p>
+        <h1 id="job-discovery-title">Discover Your Next Opportunity</h1>
+        <p>Search company roles across technology, business, engineering, and early-career opportunities.</p>
+      </FeaturePageIntro>
 
       <div className="job-discovery-modes" role="group" aria-label="Job discovery mode">
         <button
@@ -988,9 +991,12 @@ export function JobDiscovery({
             {loading ? 'Searching...' : 'Discover Jobs'}
           </button>
         </div>
-        <p className="job-discovery-search-guidance">
-          Skills match listing titles, descriptions, categories, or provider skill tags. Experience filters separate source-reported levels from conservative title and description inferences and keep unknown listings in a distinct unconfirmed group. Opportunity type (such as internship) is classified independently from seniority. Ambiguous terms such as Associate or generic Trainee remain unknown. Specific work-mode and employment filters also keep listings with missing metadata visible as unknown; those listings are not confirmed matches.
-        </p>
+        <aside className="job-discovery-search-guidance" aria-label="How job matching works">
+          <strong>How matching works</strong>
+          <p>
+            Skills match listing titles, descriptions, categories, or provider skill tags. Experience filters separate source-reported levels from conservative title and description inferences and keep unknown listings in a distinct unconfirmed group. Opportunity type (such as internship) is classified independently from seniority. Ambiguous terms such as Associate or generic Trainee remain unknown. Specific work-mode and employment filters also keep listings with missing metadata visible as unknown; those listings are not confirmed matches.
+          </p>
+        </aside>
         {validationError && <p className="job-discovery-error" id="job-discovery-validation-error" role="alert">{validationError}</p>}
       </form>
 

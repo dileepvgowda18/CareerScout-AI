@@ -2,6 +2,7 @@ import React, { useEffect, useReducer, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 import {
   createJobMatchRequestGate,
   extractJobRequirements,
@@ -290,15 +291,19 @@ export function JobMatchAnalyzer({ user, onBack, onContinueLearning, initialJobD
   const pageIsCurrent = Boolean(currentUid && profileUid === currentUid);
 
   return (
-    <section className="job-match-page recommendations-page" aria-labelledby="job-match-title">
-      <header className="job-match-header">
+    <section className="job-match-page recommendations-page feature-page feature-page--indigo" aria-labelledby="job-match-title">
+      <FeaturePageIntro
+        icon="chart"
+        tone="indigo"
+        className="job-match-header"
+        aside={onBack && <button className="button button-secondary job-match-back" type="button" onClick={onBack}>Back to Dashboard</button>}
+      >
         <div className="job-match-intro">
           <p className="eyebrow"><span className="eyebrow-dot" /> Compare role requirements with your evidence</p>
           <h1 id="job-match-title">AI Job Match <span>Analyzer.</span></h1>
           <p>Review skills named in a job description against your saved profile and resume text you paste or extract from a file.</p>
         </div>
-        {onBack && <button className="button button-secondary job-match-back" type="button" onClick={onBack}>Back to Dashboard</button>}
-      </header>
+      </FeaturePageIntro>
 
       {!currentUid ? (
         <div className="job-match-state job-match-state--error" role="alert">

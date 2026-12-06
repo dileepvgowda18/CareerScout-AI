@@ -5,6 +5,7 @@ import CareerExplorer from './CareerExplorer.jsx';
 import { getCareerRole } from './careerCatalog.js';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 
 function canUseProfile(user) {
   return Boolean(user?.uid && (
@@ -54,7 +55,7 @@ function getRecommendationFirestoreMessage(error, operation) {
   return `Saved recommendations could not be ${operation === 'save' ? 'saved' : 'loaded'}. Check your connection and Firestore configuration.`;
 }
 
-function CareerRecommendations({ user, onOpenProfile, onRequestSignIn }) {
+function CareerRecommendations({ user, onOpenProfile, onRequestSignIn, onContinueLearning }) {
   const [profile, setProfile] = useState(null);
   const [profileLoading, setProfileLoading] = useState(true);
   const [profileError, setProfileError] = useState('');
@@ -112,12 +113,12 @@ function CareerRecommendations({ user, onOpenProfile, onRequestSignIn }) {
   }
 
   return (
-    <section className="recommendations-page" aria-labelledby="recommendations-title">
-      <div className="recommendations-intro">
+    <section className="recommendations-page feature-page feature-page--violet" aria-labelledby="recommendations-title">
+      <FeaturePageIntro icon="target" tone="violet" className="recommendations-intro">
         <p className="eyebrow"><span className="eyebrow-dot" /> Your next direction</p>
         <h1 id="recommendations-title">Career paths, <span>shaped around you.</span></h1>
         <p>Explore practical directions based on the education, skills, interests, and work you have saved in your Student Profile.</p>
-      </div>
+      </FeaturePageIntro>
 
       {!canUseProfile(user) ? (
         <div className="recommendation-state" role="alert">
@@ -249,7 +250,7 @@ function CareerRecommendations({ user, onOpenProfile, onRequestSignIn }) {
                     )}
 
                     <details className="career-detail-disclosure">
-                      <summary>Learning roadmap, portfolio idea, and next steps</summary>
+                      <summary>Career roadmap, portfolio idea, and next steps</summary>
                       <div className="career-detail-grid">
                       <section className="career-roadmap">
                         <h4>Learning roadmap</h4>

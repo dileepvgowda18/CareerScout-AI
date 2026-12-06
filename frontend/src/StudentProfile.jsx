@@ -20,6 +20,7 @@ import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
 import { storage } from './firebaseStorage.js';
 import { careerDomains } from './careerCatalog.js';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 import {
   isOwnedAvatarPath,
   MAX_AVATAR_FILE_SIZE,
@@ -1154,8 +1155,8 @@ function StudentProfile({ user, page = 'profile', onNavigate = () => {}, onReque
   }
 
   return (
-    <section className={`profile-page profile-page--${page}`}>
-      <div className="profile-intro">
+    <section className={`profile-page profile-page--${page} feature-page feature-page--cyan`}>
+      <FeaturePageIntro icon={page === 'profileHistory' ? 'history' : 'user'} tone="cyan" className="profile-intro">
         <p className="eyebrow"><span className="eyebrow-dot" /> Your professional profile</p>
         <h1>{page === 'profileHistory'
           ? 'Profile history'
@@ -1167,7 +1168,7 @@ function StudentProfile({ user, page = 'profile', onNavigate = () => {}, onReque
           : page === 'profileEdit'
             ? 'Keep your education, skills, projects, and professional links up to date.'
             : 'Your education, skills, projects, and professional links in one place.'}</p>
-      </div>
+      </FeaturePageIntro>
 
       {!isAuthorized ? (
         <div className="profile-load-state" role="alert">

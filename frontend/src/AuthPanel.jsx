@@ -7,6 +7,7 @@ import {
   signOut,
 } from 'firebase/auth';
 import { auth } from './firebase.js';
+import AppIcon from './AppIcon.jsx';
 import {
   PasswordMutationApiError,
   RegistrationOtpApiError,
@@ -382,7 +383,7 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
   }
 
   return (
-    <section className="auth-page" aria-labelledby="auth-title">
+    <section className="auth-page auth-feature-page" aria-labelledby="auth-title">
       <div className={`auth-panel${verificationRequired ? ' auth-panel--otp' : ''}`}>
         {verificationRequired && (
           <div className="otp-security-icon" aria-hidden="true">
@@ -390,6 +391,11 @@ function AuthPanel({ user, onAuthenticated, initialMode = 'login', onModeChange 
               <path d="M12 3.25 19 6v5.1c0 4.55-2.85 7.95-7 9.65-4.15-1.7-7-5.1-7-9.65V6l7-2.75Z" />
               <path d="m9 12.1 2 2 4-4.2" />
             </svg>
+          </div>
+        )}
+        {!verificationRequired && (
+          <div className="auth-feature-icon" aria-hidden="true">
+            <AppIcon name={mode === 'register' ? 'sparkles' : 'user'} size={23} />
           </div>
         )}
         <div className="auth-heading">

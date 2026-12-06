@@ -17,17 +17,19 @@ test('username validation accepts trimmed letters, numbers, and underscores with
   assert.equal(isValidUsername('name-tag'), false);
 });
 
-test('theme preference defaults to light and persists under its dedicated key', () => {
+test('theme preference defaults to dark and preserves an explicit light choice', () => {
   const values = new Map();
   const storage = {
     getItem: (key) => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
   };
 
-  assert.equal(readThemePreference(storage), 'light');
+  assert.equal(readThemePreference(storage), 'dark');
   assert.equal(writeThemePreference('dark', storage), 'dark');
   assert.equal(values.get(THEME_STORAGE_KEY), 'dark');
   assert.equal(readThemePreference(storage), 'dark');
+  assert.equal(writeThemePreference('light', storage), 'light');
+  assert.equal(readThemePreference(storage), 'light');
   assert.equal(writeThemePreference('invalid', storage), 'light');
   assert.equal(values.get(THEME_STORAGE_KEY), 'light');
 });
@@ -38,7 +40,7 @@ test('theme preference safely falls back when storage is unavailable', () => {
     setItem() { throw new Error('storage unavailable'); },
   };
 
-  assert.equal(readThemePreference(storage), 'light');
+  assert.equal(readThemePreference(storage), 'dark');
   assert.equal(writeThemePreference('dark', storage), 'dark');
 });
 

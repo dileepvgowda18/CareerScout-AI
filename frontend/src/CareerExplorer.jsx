@@ -180,7 +180,7 @@ function CareerExplorer({ user, profile, requestedRoleId, onContinueLearning }) 
         <div>
           <p className="eyebrow">Browse beyond your first ideas</p>
           <h2 id="career-explorer-title">Explore careers and pathways</h2>
-          <p>Compare roles across domains, choose a learning route, and save it to your profile.</p>
+          <p>Compare roles across domains and save a career pathway to your profile.</p>
         </div>
       </div>
 
@@ -240,11 +240,11 @@ function CareerExplorer({ user, profile, requestedRoleId, onContinueLearning }) 
             <section><h4>Tools and technologies</h4><ul>{pathway.tools.map((item) => <li key={item}>{item}</li>)}</ul></section>
             <section><h4>What you already know</h4>{knownSkills.length ? <ul className="recommendation-tags">{knownSkills.map((item) => <li key={item}>{item}</li>)}</ul> : <p>Your saved profile does not list direct pathway skills yet.</p>}</section>
             <section><h4>Transferable skills</h4>{profileMatch?.skillMatches?.length ? <ul className="recommendation-tags">{profileMatch.skillMatches.map((item) => <li key={item}>{item}</li>)}</ul> : <p>Add skills, project details, or preferred work areas to identify profile connections.</p>}</section>
-            <section><h4>Skills to learn next</h4>{nextSteps.length ? <ul className="recommendation-tags recommendation-tags--gap">{nextSteps.map((step) => <li key={step.skill}>{step.skill}</li>)}</ul> : <p>Your saved skills already cover this pathway sequence.</p>}</section>
+            <section><h4>Skills to develop next</h4>{nextSteps.length ? <ul className="recommendation-tags recommendation-tags--gap">{nextSteps.map((step) => <li key={step.skill}>{step.skill}</li>)}</ul> : <p>Your saved skills already cover this pathway sequence.</p>}</section>
           </div>
 
           <section className="career-explorer-roadmap" aria-labelledby="career-pathway-roadmap-title">
-            <div className="career-explorer-roadmap-heading"><div><p className="eyebrow">Career-specific sequence</p><h4 id="career-pathway-roadmap-title">Learning plan</h4></div><span>{pathway.label}</span></div>
+            <div className="career-explorer-roadmap-heading"><div><p className="eyebrow">Career-specific sequence</p><h4 id="career-pathway-roadmap-title">Development plan</h4></div><span>{pathway.label}</span></div>
             {nextSteps.length ? (
               <ol>
                 {nextSteps.map((step) => {

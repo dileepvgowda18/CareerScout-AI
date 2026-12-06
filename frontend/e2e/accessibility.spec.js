@@ -1,7 +1,9 @@
 import axe from 'axe-core';
 import { expect, test } from '@playwright/test';
+import { Timestamp, doc, setDoc } from 'firebase/firestore';
 import {
   createVerifiedAccount,
+  createRulesTestEnvironment,
   installNetworkBoundary,
   openWorkspacePage,
   signInThroughApp,
@@ -79,6 +81,18 @@ function expectNoAxeViolations(violations) {
   expect(violations, 'axe accessibility violations').toEqual([]);
 }
 
+async function scrollPageAndCapture(page, testInfo, name) {
+  const viewportHeight = await page.evaluate(() => window.innerHeight);
+  const pageHeight = await page.evaluate(() => document.documentElement.scrollHeight);
+  for (let top = 0; top < pageHeight; top += Math.max(1, viewportHeight - 100)) {
+    await page.evaluate((scrollTop) => window.scrollTo({ top: scrollTop, behavior: 'instant' }), top);
+    await page.waitForTimeout(80);
+  }
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: testInfo.outputPath(`${name}.png`), fullPage: true });
+}
+
 test('axe checks the public landing and sign-in pages', async ({ page }) => {
   await mockBackend(page);
   const violations = [];
@@ -140,24 +154,32 @@ test('screen-reader status and alert regions announce controlled loading and API
   await expect(page.getByRole('alert')).toContainText('Synthetic service failure.');
 });
 
-test('authenticated profile, discovery, tracker, and learning pages pass axe checks', async ({ page }) => {
+test('authenticated feature pages reveal nested content and pass axe checks', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
   await mockBackend(page);
   const violations = [];
   const account = await createVerifiedAccount();
   await signInThroughApp(page, account);
 
-  for (const [pageName, heading] of [
-    ['Student Profile', 'Profile overview'],
-    ['Job Discovery', 'Discover Your Next Opportunity'],
-    ['Job Application Tracker', 'Job Application Tracker'],
-    ['Skill Gap & Learning Resources', 'Skill gap & learning resources.'],
+  for (const [pageName, revealSelector] of [
+    ['Student Profile', '.profile-showcase'],
+    ['Job Discovery', '.job-discovery-search'],
+    ['Job Application Tracker', '.job-tracker-empty'],
+    ['Resume Builder', '.resume-editor-section'],
+    ['Skill Gap & Learning Resources', '.skill-gap-state'],
   ]) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await openWorkspacePage(page, pageName);
-    if (heading === 'Profile overview') {
+    if (pageName === 'Student Profile') {
       await expect(page.getByRole('region', { name: 'Profile overview' })).toBeVisible();
     } else {
-      await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+      await expect(page.locator('.feature-page-intro h1').first()).toBeVisible();
     }
+    const revealTarget = page.locator(revealSelector).first();
+    await expect(revealTarget).toBeVisible();
+    await revealTarget.scrollIntoViewIfNeeded();
+    await expect(revealTarget).toHaveAttribute('data-scroll-reveal', 'visible');
+    await scrollPageAndCapture(page, testInfo, pageName.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
     violations.push(...await getAxeViolations(page, pageName));
     if (pageName === 'Student Profile') {
       for (const [label, routeHeading] of [
@@ -172,6 +194,85 @@ test('authenticated profile, discovery, tracker, and learning pages pass axe che
     }
   }
   expectNoAxeViolations(violations);
+});
+
+test('career recommendations, job match, and settings reveal and capture full pages', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await mockBackend(page);
+  const account = await createVerifiedAccount();
+  await signInThroughApp(page, account);
+
+  for (const [pageName, revealSelector] of [
+    ['Career Recommendations', '.recommendation-state'],
+    ['AI Job Match Analyzer', '.job-match-form'],
+    ['Settings', '.settings-section'],
+  ]) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+    await openWorkspacePage(page, pageName);
+    await expect(page.locator('.feature-page-intro h1').first()).toBeVisible();
+    const revealTarget = page.locator(revealSelector).first();
+    await expect(revealTarget).toBeVisible();
+    await page.evaluate((selector) => {
+      document.querySelector(selector)?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    }, revealSelector);
+    await expect(revealTarget).toHaveAttribute('data-scroll-reveal', 'visible');
+    await scrollPageAndCapture(page, testInfo, pageName.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+  }
+});
+
+test('career dashboard lower sections reveal after the fallback timeout', async ({ page }, testInfo) => {
+  test.setTimeout(120_000);
+  await mockBackend(page);
+  await page.setViewportSize({ width: 1280, height: 480 });
+  const account = await createVerifiedAccount();
+  const testEnvironment = await createRulesTestEnvironment();
+
+  try {
+    await testEnvironment.withSecurityRulesDisabled(async (context) => {
+      const db = context.firestore();
+      await Promise.all([
+        setDoc(doc(db, 'users', account.uid, 'careerRecommendations', 'motion-check'), {
+          generatedAt: Timestamp.fromDate(new Date('2026-03-01T10:00:00Z')),
+          careerRecommendations: [{
+            careerPath: 'Synthetic Product Engineer',
+            compatibilityScore: 88,
+            whyItSuits: 'This saved pathway matches the profile details in this emulator test.',
+            relevantSkills: ['React', 'TypeScript'],
+          }],
+        }),
+        setDoc(doc(db, 'users', account.uid, 'profileHistory', 'motion-check'), {
+          savedAt: Timestamp.fromDate(new Date('2026-03-02T10:00:00Z')),
+        }),
+      ]);
+    });
+
+    await signInThroughApp(page, account);
+    const recommendations = page.locator('.dashboard-recommendations');
+    const activity = page.locator('.dashboard-activity').first();
+    await expect(recommendations.getByRole('heading', { name: 'Career recommendations' })).toBeVisible();
+    await expect(activity.getByRole('heading', { name: 'Recent activity' })).toBeVisible();
+    await expect(recommendations).toHaveAttribute('data-scroll-reveal', 'pending');
+    await page.waitForTimeout(1800);
+    await expect(recommendations).toHaveAttribute('data-scroll-reveal', 'pending');
+
+    await recommendations.scrollIntoViewIfNeeded();
+    await expect(recommendations).toHaveAttribute('data-scroll-reveal', 'visible');
+    const career = page.locator('.dashboard-career').first();
+    await expect(career).toHaveAttribute('data-scroll-reveal', 'visible');
+    await expect(career.locator('.dashboard-career-heading > span')).toHaveAttribute('data-scroll-reveal', 'visible');
+    await expect(career.locator('.recommendation-tags > li').first()).toHaveAttribute('data-scroll-reveal', 'visible');
+
+    await activity.scrollIntoViewIfNeeded();
+    await expect(activity).toHaveAttribute('data-scroll-reveal', 'visible');
+    const activityEntry = activity.locator('.dashboard-activity-list > li').first();
+    await expect(activityEntry).toHaveAttribute('data-scroll-reveal', 'visible');
+    await expect(activityEntry.locator('.dashboard-activity-mark')).toHaveAttribute('data-scroll-reveal', 'visible');
+    await expect(activityEntry.locator('div > strong')).toHaveAttribute('data-scroll-reveal', 'visible');
+    await page.screenshot({ path: testInfo.outputPath('career-dashboard-lower.png') });
+    await scrollPageAndCapture(page, testInfo, 'career-dashboard');
+  } finally {
+    await testEnvironment.cleanup();
+  }
 });
 
 test('mobile navigation is operable and reduced-motion preferences are respected', async ({ page }) => {
@@ -196,6 +297,21 @@ test('mobile navigation is operable and reduced-motion preferences are respected
   expect(motionValues.scrollBehavior).toBe('auto');
 });
 
+test('workspace and feature ambient motion stops when reduced motion is preferred', async ({ page }) => {
+  await mockBackend(page);
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const account = await createVerifiedAccount();
+  await signInThroughApp(page, account);
+
+  for (const [pageName, selector] of [
+    ['Career Dashboard', '.workspace-dashboard'],
+    ['Job Discovery', '.feature-page'],
+  ]) {
+    await openWorkspacePage(page, pageName);
+    await expect(page.locator(selector).first()).toHaveCSS('animation-name', 'none');
+  }
+});
+
 test('native confirmation dialog can be dismissed without deleting an application', async ({ page }) => {
   await mockBackend(page);
   const account = await createVerifiedAccount();
@@ -209,6 +325,8 @@ test('native confirmation dialog can be dismissed without deleting an applicatio
   const application = page.getByRole('listitem').filter({
     has: page.getByRole('heading', { name: 'Synthetic Dialog Role' }),
   });
+  await application.scrollIntoViewIfNeeded();
+  await expect(application).toHaveAttribute('data-scroll-reveal', 'visible');
   await expect(application.getByText('Saved', { exact: true })).toBeVisible();
   const dialogPromise = page.waitForEvent('dialog');
   const deletion = application.getByRole('button', { name: 'Delete' }).click();
