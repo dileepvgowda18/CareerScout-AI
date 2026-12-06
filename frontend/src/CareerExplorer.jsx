@@ -199,9 +199,10 @@ function CareerExplorer({ user, profile, requestedRoleId, onContinueLearning }) 
           </label>
         </div>
         <div className="career-explorer-role-list" aria-label="Career roles">
-          {filteredRoles.length ? filteredRoles.map((role) => (
+          {filteredRoles.length ? filteredRoles.map((role, index) => (
             <button
               className={`career-explorer-role${selectedRoleId === role.id ? ' career-explorer-role--selected' : ''}`}
+              style={{ '--career-explorer-delay': `${index * 45}ms` }}
               type="button"
               key={role.id}
               onClick={() => { setSelectedRoleId(role.id); setSelectedPathwayId(''); setError(''); setNotice(''); }}
@@ -247,10 +248,10 @@ function CareerExplorer({ user, profile, requestedRoleId, onContinueLearning }) 
             <div className="career-explorer-roadmap-heading"><div><p className="eyebrow">Career-specific sequence</p><h4 id="career-pathway-roadmap-title">Development plan</h4></div><span>{pathway.label}</span></div>
             {nextSteps.length ? (
               <ol>
-                {nextSteps.map((step) => {
+                {nextSteps.map((step, index) => {
                   const stepResources = getResourcesForCareer({ domainId: selectedRole.domainId, roleTitle: selectedRole.title, topics: [step.skill], limit: 3 });
                   return (
-                    <li key={step.skill}>
+                    <li key={step.skill} style={{ '--career-plan-delay': `${index * 110}ms` }}>
                       <div><strong>{step.sequenceOrder}. {step.skill}</strong><span>{step.whyItMatters}</span></div>
                       <p>Reuse: {step.reusedSkills.length ? step.reusedSkills.join(', ') : 'No direct match listed yet'}</p>
                       <p>Prerequisite: {step.prerequisites.join(', ')}</p>
