@@ -700,6 +700,68 @@ test('learning progress is saved to Firestore and restored after reload', async 
   }
 });
 
+test('career roadmap progress is saved to Firestore and restored after reload', async ({ page }) => {
+  test.setTimeout(120_000);
+  await mockBackend(page);
+  const account = await createVerifiedAccount();
+  const testEnvironment = await createRulesTestEnvironment();
+  try {
+    const seedDb = testEnvironment.authenticatedContext(account.uid, {
+      email_verified: true,
+      firebase: { sign_in_provider: 'password' },
+    }).firestore();
+    await setDoc(doc(seedDb, 'users', account.uid, 'profile', 'profile'), {
+      username: `roadmap_${randomUUID().slice(0, 8)}`,
+      selectedCareerPathway: {
+        careerId: 'software-engineer',
+        careerPath: 'Software Engineer',
+        pathwayId: 'javascript-node',
+        pathwayName: 'JavaScript + Node.js',
+      },
+      degree: 'Bachelor of Technology',
+      branch: 'Computer Science',
+      experienceLevel: 'Beginner',
+      skills: ['JavaScript'],
+      interests: ['Software development'],
+    });
+
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.getByRole('textbox', { name: 'Email address' }).fill(account.email);
+    await page.getByLabel('Password').fill(account.password);
+    await page.locator('.auth-page').getByRole('button', { name: 'Sign In', exact: true }).click();
+    await expect(page.getByRole('navigation', { name: 'Workspace' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Career & Job pages' })
+      .getByRole('button', { name: 'Career Roadmap', exact: true })).toBeVisible();
+    await openWorkspacePage(page, 'Career Roadmap');
+    await expect(page).toHaveURL(/#career-roadmap$/);
+    await expect(page.getByRole('heading', { level: 1, name: 'Your Career Roadmap' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Software Engineer' })).toBeVisible();
+
+    const firstTask = page.locator('.career-roadmap-task input[type="checkbox"]').first();
+    await expect(firstTask).toBeEnabled();
+    await firstTask.click();
+    await expect(firstTask).toBeChecked();
+    const completedTaskId = await firstTask.getAttribute('data-task-id');
+    expect(completedTaskId).toBeTruthy();
+
+    await page.reload();
+    await expect(page.getByRole('heading', { level: 1, name: 'Your Career Roadmap' })).toBeVisible();
+    await expect(page.locator('.career-roadmap-task input[type="checkbox"]').first()).toBeChecked();
+
+    const progressDb = testEnvironment.authenticatedContext(account.uid, {
+      email_verified: true,
+      firebase: { sign_in_provider: 'password' },
+    }).firestore();
+    const savedProgress = await getDocs(collection(progressDb, 'users', account.uid, 'careerRoadmapProgress'));
+    expect(savedProgress.docs.map((entry) => entry.data().completedTaskIds)).toEqual([
+      [completedTaskId],
+    ]);
+  } finally {
+    await testEnvironment.cleanup();
+  }
+});
+
 test('direct access to temporarily hidden features redirects to the Career Dashboard', async ({ page }) => {
   await mockBackend(page);
   const account = await createVerifiedAccount();
@@ -767,7 +829,14 @@ test('dark and light themes render every workspace page without responsive overf
     await expect(page.getByRole('button', { name: feature, exact: true })).toHaveCount(0);
   }
   await expect(page.getByText('Job Preparation', { exact: true })).toHaveCount(0);
-  await expect(page.locator('.sidebar-link--coming-soon').filter({ hasText: 'Career Roadmap' })).toBeVisible();
+  const careerRoadmapButton = page.getByRole('navigation', { name: 'Career & Job pages' })
+    .getByRole('button', { name: 'Career Roadmap', exact: true });
+  await expect(careerRoadmapButton).toBeVisible();
+  await expect(careerRoadmapButton).not.toHaveAttribute('aria-disabled', 'true');
+  await careerRoadmapButton.click();
+  await expect(page).toHaveURL(/#career-roadmap$/);
+  await expect(page.locator('.career-roadmap-page')).toBeVisible();
+  await page.getByRole('navigation', { name: 'Workspace' }).getByRole('button', { name: 'Career Dashboard', exact: true }).click();
 
   await page.getByRole('navigation', { name: 'Account' }).getByRole('button', { name: 'Settings', exact: true }).click();
   await expect(page.locator('.settings-page')).toBeVisible();
@@ -790,6 +859,7 @@ test('dark and light themes render every workspace page without responsive overf
     { name: 'Career Dashboard', selector: '.career-dashboard', section: 'Workspace' },
     { name: 'Student Profile', selector: '.profile-page', section: 'Career & Job pages' },
     { name: 'Career Recommendations', selector: '.recommendations-page', section: 'Career & Job pages' },
+    { name: 'Career Roadmap', selector: '.career-roadmap-page', section: 'Career & Job pages' },
     { name: 'Skill Gap & Learning Resources', selector: '.skill-gap-page', section: 'Career & Job pages' },
     { name: 'Job Discovery', selector: '.job-discovery-page', section: 'Career & Job pages' },
     { name: 'AI Job Match Analyzer', selector: '.job-match-page', section: 'Career & Job pages' },

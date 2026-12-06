@@ -28,6 +28,7 @@ const JobApplicationTracker = lazy(() => import('./JobApplicationTracker.jsx'));
 const JobDiscovery = lazy(() => import('./JobDiscovery.jsx'));
 const StudentDashboard = lazy(() => import('./StudentDashboard.jsx'));
 const ResumeBuilder = lazy(() => import('./ResumeBuilder.jsx'));
+const CareerRoadmap = lazy(() => import('./CareerRoadmap.jsx'));
 const UsernameSetup = lazy(() => import('./UsernameSetup.jsx'));
 const API_BASE_URL = getApiBaseUrl(import.meta.env, { isProduction: import.meta.env.PROD });
 
@@ -62,8 +63,8 @@ const workflowSteps = [
 ];
 
 const profilePageKeys = new Set(['profile', 'profileEdit', 'profileHistory']);
-const careerSidebarPages = new Set([...profilePageKeys, 'recommendations', 'learning', 'learningResources', 'jobDiscovery', 'jobMatch', 'resume', 'jobTracker']);
-const protectedPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'learning', 'learningResources', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings', 'username']);
+const careerSidebarPages = new Set([...profilePageKeys, 'recommendations', 'careerRoadmap', 'learning', 'learningResources', 'jobDiscovery', 'jobMatch', 'resume', 'jobTracker']);
+const protectedPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'careerRoadmap', 'learning', 'learningResources', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings', 'username']);
 
 function hasVerifiedAccess(user) {
   return Boolean(user && (
@@ -298,7 +299,7 @@ function App() {
     disconnected: 'Backend Disconnected',
   }[apiStatus];
 
-  const appShellPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'learning', 'learningResources', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings']);
+  const appShellPages = new Set(['dashboard', ...profilePageKeys, 'recommendations', 'careerRoadmap', 'learning', 'learningResources', 'jobMatch', 'jobTracker', 'jobDiscovery', 'resume', 'settings']);
   const isAuthenticatedAppView = hasVerifiedAccess(authUser) && usernameStatus === 'ready' && appShellPages.has(currentPage);
   const currentPageTitle = {
     overview: 'Overview',
@@ -307,6 +308,7 @@ function App() {
     profileEdit: 'Create / Edit Profile',
     profileHistory: 'Profile History',
     recommendations: 'Career Recommendations',
+    careerRoadmap: 'Career Roadmap',
     learning: 'Skill Gap & Learning Resources',
     learningResources: 'Skill Gap & Learning Resources',
     learningHub: 'Learning Hub',
@@ -343,7 +345,7 @@ function App() {
         { key: 'jobMatch', label: 'AI Job Match Analyzer', icon: 'chart' },
         { key: 'jobTracker', label: 'Job Application Tracker', icon: 'checklist' },
         { key: 'resume', label: 'Resume Builder', icon: 'file' },
-        { key: 'careerRoadmap', label: 'Career Roadmap', icon: 'map', comingSoon: true },
+        { key: 'careerRoadmap', label: 'Career Roadmap', icon: 'map' },
       ],
     },
     {
@@ -638,6 +640,17 @@ function App() {
                   onRequestSignIn={() => openAuthPage('login')}
                   onContinueLearning={openLearningForSkill}
                 />
+              ) : currentPage === 'careerRoadmap' && hasVerifiedAccess(authUser) ? (
+                <CareerRoadmap
+                  key={authUser.uid}
+                  user={authUser}
+                  onOpenProfile={() => navigate('profile')}
+                  onOpenRecommendations={() => navigate('recommendations')}
+                  onOpenLearning={() => navigate('learning')}
+                  onOpenResume={() => navigate('resume')}
+                  onOpenJobDiscovery={() => navigate('jobDiscovery')}
+                  onOpenJobTracker={() => navigate('jobTracker')}
+                />
               ) : (currentPage === 'learning' || currentPage === 'learningResources') && hasVerifiedAccess(authUser) ? (
                 <SkillGapLearning user={authUser} onRequestSignIn={() => openAuthPage('login')} focusSkill={learningFocus.skill} focusCareerPath={learningFocus.careerPath} />
               ) : currentPage === 'learningHub' && hasVerifiedAccess(authUser) ? (
@@ -804,6 +817,17 @@ function App() {
               onOpenProfile={() => navigate('profile')}
               onRequestSignIn={() => openAuthPage('login')}
               onContinueLearning={openLearningForSkill}
+            />
+          ) : currentPage === 'careerRoadmap' && hasVerifiedAccess(authUser) ? (
+            <CareerRoadmap
+              key={authUser.uid}
+              user={authUser}
+              onOpenProfile={() => navigate('profile')}
+              onOpenRecommendations={() => navigate('recommendations')}
+              onOpenLearning={() => navigate('learning')}
+              onOpenResume={() => navigate('resume')}
+              onOpenJobDiscovery={() => navigate('jobDiscovery')}
+              onOpenJobTracker={() => navigate('jobTracker')}
             />
           ) : (currentPage === 'learning' || currentPage === 'learningResources') && hasVerifiedAccess(authUser) ? (
             <SkillGapLearning user={authUser} onRequestSignIn={() => openAuthPage('login')} focusSkill={learningFocus.skill} focusCareerPath={learningFocus.careerPath} />

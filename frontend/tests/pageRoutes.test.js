@@ -59,7 +59,7 @@ test('Interview Question Bank route remains identifiable for temporary hide and 
   assert.equal(getPageFromHash('#interview-question-bank'), 'dashboard');
 });
 
-test('Job Preparation is hidden while Career Roadmap remains available in navigation', async () => {
+test('Job Preparation remains hidden while Career Roadmap has a protected active route', async () => {
   const app = await readFile(new URL('../src/App.jsx', import.meta.url), 'utf8');
   const sidebarStart = app.indexOf('const sidebarSections = [');
   const sidebarEnd = app.indexOf('function renderSidebarItems', sidebarStart);
@@ -67,8 +67,13 @@ test('Job Preparation is hidden while Career Roadmap remains available in naviga
 
   assert.equal(pageHashes.jobPreparation, '#job-preparation');
   assert.equal(getPageFromHash('#job-preparation'), 'dashboard');
+  assert.equal(pageHashes.careerRoadmap, '#career-roadmap');
+  assert.equal(getPageFromHash('#career-roadmap'), 'careerRoadmap');
+  assert.ok(!temporarilyHiddenPageKeys.includes('careerRoadmap'));
   assert.doesNotMatch(sidebar, /Job Preparation/);
   assert.match(sidebar, /Career Roadmap/);
+  assert.doesNotMatch(sidebar, /label: 'Career Roadmap'[^}]*comingSoon/);
+  assert.match(app, /careerRoadmap', 'learning'/);
 });
 
 test('home and unknown hashes resolve to the home page', () => {

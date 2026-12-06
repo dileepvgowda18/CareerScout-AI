@@ -100,18 +100,20 @@ test('hidden routes redirect while dashboard implementations and saved career da
   assert.doesNotMatch(overview, /Learning Hub|Interview Question Bank|AI Mock Interview|Coding Practice|HR Practice|Interview History/);
 });
 
-test('Coming Soon sidebar items are visibly disabled and cannot navigate to missing routes', async () => {
+test('sidebar Coming Soon handling remains available while Career Roadmap is active', async () => {
   const app = await readSource('src/App.jsx');
   const routes = await readSource('src/pageRoutes.js');
   const sidebarStart = app.indexOf('const sidebarSections = [');
   const sidebarEnd = app.indexOf('function renderSidebarItems', sidebarStart);
   const sidebar = app.slice(sidebarStart, sidebarEnd);
 
-  assert.match(app, /comingSoon: true/g);
+  assert.match(app, /if \(item\.comingSoon\)/);
   assert.match(app, /className="sidebar-link sidebar-link--coming-soon"/);
   assert.match(app, /aria-disabled="true"/);
   assert.match(app, /sidebar-coming-soon">Coming Soon/);
   assert.match(sidebar, /Career Roadmap/);
+  assert.doesNotMatch(sidebar, /comingSoon:\s*true/);
+  assert.match(sidebar, /\{ key: 'careerRoadmap', label: 'Career Roadmap', icon: 'map' \}/);
   assert.doesNotMatch(sidebar, /Job Preparation/);
   assert.match(routes, /temporarilyHiddenPageKeys = Object\.freeze\(\[[\s\S]*?'jobPreparation'/);
 });

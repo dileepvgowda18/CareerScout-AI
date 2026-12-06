@@ -200,6 +200,19 @@ const REVEAL_SELECTOR = [
   '.interview-studio-action',
   '.interview-studio-preview',
   '.learning-pathway-overview',
+  '.career-roadmap-context > *',
+  '.career-roadmap-context__details > *',
+  '.career-roadmap-overview > *',
+  '.career-roadmap-stage',
+  '.career-roadmap-stage__header > *',
+  '.career-roadmap-stage__section',
+  '.career-roadmap-skill-list > li',
+  '.career-roadmap-topic-list > li',
+  '.career-roadmap-project-list > li',
+  '.career-roadmap-resource-list > li',
+  '.career-roadmap-task-list > li',
+  '.career-roadmap-actions > *',
+  '.career-roadmap-state > *',
 ].join(',');
 
 function isInViewport(element) {

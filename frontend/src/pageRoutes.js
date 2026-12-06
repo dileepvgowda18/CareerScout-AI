@@ -6,6 +6,7 @@ export const pageHashes = {
   profileEdit: '#student-profile-edit',
   profileHistory: '#student-profile-history',
   recommendations: '#career-recommendations',
+  careerRoadmap: '#career-roadmap',
   learning: '#skill-gap-learning',
   learningResources: '#learning-resources',
   learningHub: '#learning-hub',
