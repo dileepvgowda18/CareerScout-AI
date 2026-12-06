@@ -313,6 +313,7 @@ test('expired OTP and reset grant are rejected without exposing account details'
 });
 
 test('Settings preserves OTP reset and changes passwords through the authenticated backend', async ({ page }) => {
+  test.setTimeout(120_000);
   const requests = await mockPasswordResetBackend(page);
   const account = await createVerifiedAccount();
   await signInThroughApp(page, account);

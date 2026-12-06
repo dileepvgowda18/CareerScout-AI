@@ -97,6 +97,14 @@ service cloud.firestore {
           && data.dateSaved is timestamp;
       }
 
+      function isValidCareerRoadmapProgress(data) {
+        return data.keys().hasAll(['completedTaskIds', 'updatedAt'])
+          && data.keys().hasOnly(['completedTaskIds', 'updatedAt'])
+          && data.completedTaskIds is list
+          && data.completedTaskIds.size() <= 100
+          && data.updatedAt == request.time;
+      }
+
       match /profile/{profileId} {
         allow read, write: if isVerifiedOwner() && profileId == 'profile';
       }
@@ -111,6 +119,12 @@ service cloud.firestore {
 
       match /skillProgress/{progressId} {
         allow read, write: if isVerifiedOwner();
+      }
+
+      match /careerRoadmapProgress/{progressId} {
+        allow get, list: if isVerifiedOwner();
+        allow create, update: if isVerifiedOwner()
+          && isValidCareerRoadmapProgress(request.resource.data);
       }
 
       match /jobApplications/{applicationId} {

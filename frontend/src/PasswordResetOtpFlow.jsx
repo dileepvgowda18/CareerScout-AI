@@ -1,4 +1,5 @@
 import React, { lazy, Suspense, useEffect, useState } from 'react';
+import AppIcon from './AppIcon.jsx';
 import {
   completePasswordReset,
   PasswordResetOtpApiError,
@@ -206,7 +207,7 @@ function PasswordResetOtpFlow({
   const isPending = pendingAction !== '';
 
   return (
-    <section className={`auth-page password-reset-flow${embeddedClass}`} aria-labelledby="password-reset-title">
+    <section className={`auth-page auth-feature-page password-reset-flow${embeddedClass}`} aria-labelledby="password-reset-title">
       <div className={`auth-panel${step === 'code' ? ' auth-panel--otp' : ''}`}>
         {step === 'code' && (
           <div className="otp-security-icon" aria-hidden="true">
@@ -214,6 +215,11 @@ function PasswordResetOtpFlow({
               <path d="M12 3.25 19 6v5.1c0 4.55-2.85 7.95-7 9.65-4.15-1.7-7-5.1-7-9.65V6l7-2.75Z" />
               <path d="m9 12.1 2 2 4-4.2" />
             </svg>
+          </div>
+        )}
+        {step !== 'code' && (
+          <div className="auth-feature-icon" aria-hidden="true">
+            <AppIcon name="settings" size={23} />
           </div>
         )}
         <div className="auth-heading">

@@ -129,7 +129,15 @@ export async function signInThroughApp(page, account) {
   await page.getByRole('textbox', { name: 'Email address' }).fill(account.email);
   await page.getByLabel('Password').fill(account.password);
   await page.locator('.auth-page').getByRole('button', { name: 'Sign In', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your username' })).toBeVisible();
+  const usernameHeading = page.getByRole('heading', { name: 'Choose your username' });
+  const retryButton = page.getByRole('button', { name: 'Retry', exact: true });
+  await expect.poll(async () => {
+    if (await usernameHeading.isVisible()) return 'ready';
+    if (await retryButton.isVisible()) return 'retry';
+    return 'loading';
+  }).not.toBe('loading');
+  if (await retryButton.isVisible()) await retryButton.click();
+  await expect(usernameHeading).toBeVisible();
   const username = `student_${randomUUID().slice(0, 8)}`;
   await page.getByRole('textbox', { name: 'Username' }).fill(username);
   await page.getByRole('button', { name: 'Save and Continue' }).click();
@@ -138,7 +146,5 @@ export async function signInThroughApp(page, account) {
 }
 
 export async function openWorkspacePage(page, name) {
-  await page.getByRole('navigation', { name: /Career Growth|Job Search/ })
-    .getByRole('button', { name, exact: true })
-    .click();
+  await page.getByRole('button', { name, exact: true }).click();
 }

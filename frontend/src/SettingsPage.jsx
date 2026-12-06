@@ -14,6 +14,7 @@ import { hasPasswordProvider, isValidUsername } from './settingsUtils.js';
 import { changePasswordWithBackend, PasswordMutationApiError } from './authApi.js';
 import { isValidPassword, PASSWORD_POLICY_MESSAGE } from './passwordPolicy.js';
 import PasswordResetOtpFlow from './PasswordResetOtpFlow.jsx';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 
 function getProviderName(user) {
   const providers = new Set(user?.providerData?.map((provider) => provider.providerId) || []);
@@ -253,17 +254,21 @@ function SettingsPage({ user, username, onUsernameChanged, theme, onThemeChange,
   const passwordProviderAvailable = hasPasswordProvider(user);
 
   return (
-    <section className="settings-page" aria-labelledby="settings-title">
-      <header className="settings-header">
-        <div>
-          <p className="eyebrow"><span className="eyebrow-dot" /> Your account</p>
-          <h1 id="settings-title">Settings</h1>
-          <p>Manage your account details and appearance.</p>
-        </div>
-        <button className="button button-secondary settings-logout" type="button" onClick={onLogout} disabled={logoutPending}>
-          {logoutPending ? 'Signing out...' : 'Sign Out'}
-        </button>
-      </header>
+    <section className="settings-page feature-page feature-page--indigo" aria-labelledby="settings-title">
+      <FeaturePageIntro
+        icon="settings"
+        tone="indigo"
+        className="settings-header"
+        aside={(
+          <button className="button button-secondary settings-logout" type="button" onClick={onLogout} disabled={logoutPending}>
+            {logoutPending ? 'Signing out...' : 'Sign Out'}
+          </button>
+        )}
+      >
+        <p className="eyebrow"><span className="eyebrow-dot" /> Your account</p>
+        <h1 id="settings-title">Settings</h1>
+        <p>Manage your account details and appearance.</p>
+      </FeaturePageIntro>
 
       <section className="settings-section" aria-labelledby="settings-account-title">
         <div className="settings-section-heading">

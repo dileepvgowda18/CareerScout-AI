@@ -11,9 +11,9 @@ export function hasPasswordProvider(user) {
 export function readThemePreference(storage) {
   try {
     const availableStorage = storage ?? globalThis.localStorage;
-    return availableStorage?.getItem(THEME_STORAGE_KEY) === 'dark' ? 'dark' : 'light';
+    return availableStorage?.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark';
   } catch {
-    return 'light';
+    return 'dark';
   }
 }
 

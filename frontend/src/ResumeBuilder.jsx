@@ -3,6 +3,8 @@ import { doc, getDoc } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
 import { createEducationFromProfile, getVisibleEducationEntries } from './resumeEducation.js';
+import AppIcon from './AppIcon.jsx';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 
 const emptyDraft = {
   fullName: '',
@@ -225,20 +227,33 @@ function ResumeBuilder({ user, onBack }) {
     || draft.location.trim()
     || contactLinks.length,
   );
+  const hasResumeContent = Boolean(
+    hasContactDetails
+    || draft.summary.trim()
+    || educationEntries.length
+    || draft.skills.some((skill) => skill.trim())
+    || experiences.length
+    || projects.length
+    || certifications.length,
+  );
 
   return (
-    <section className="resume-builder-page" aria-labelledby="resume-builder-title">
-      <header className="resume-builder-header">
-        <div>
-          <p className="eyebrow"><span className="eyebrow-dot" /> Your next step</p>
-          <h1 id="resume-builder-title">Resume Builder</h1>
-          <p>Edit this resume draft without changing your saved Student Profile.</p>
-        </div>
-        <div className="resume-builder-actions">
-          <button className="button button-secondary" type="button" onClick={onBack}>Back to Dashboard</button>
-          <button className="button button-primary" type="button" onClick={printResume}>Print / Save as PDF</button>
-        </div>
-      </header>
+    <section className="resume-builder-page feature-page feature-page--blue" aria-labelledby="resume-builder-title">
+      <FeaturePageIntro
+        icon="file"
+        tone="blue"
+        className="resume-builder-header"
+        aside={(
+          <div className="resume-builder-actions">
+            <button className="button button-secondary" type="button" onClick={onBack}>Back to Dashboard</button>
+            <button className="button button-primary" type="button" onClick={printResume}>Print / Save as PDF</button>
+          </div>
+        )}
+      >
+        <p className="eyebrow"><span className="eyebrow-dot" /> Your next step</p>
+        <h1 id="resume-builder-title">Resume Builder</h1>
+        <p>Edit this resume draft without changing your saved Student Profile.</p>
+      </FeaturePageIntro>
 
       {profileMissing && <p className="resume-profile-notice" role="status">No saved profile was found. You can enter resume details here; this draft will not be saved.</p>}
 
@@ -428,7 +443,7 @@ function ResumeBuilder({ user, onBack }) {
 
         <aside className="resume-preview" aria-label="Live resume preview">
           <div className="resume-preview-heading"><h2>Live preview</h2><span>Updates as you edit</span></div>
-          <article className="resume-print-document" aria-label="Resume document">
+          <article className="resume-print-document" aria-label="Resume document" hidden={!hasResumeContent}>
             {(draft.fullName.trim() || draft.email.trim() || draft.phone.trim() || draft.location.trim() || contactLinks.length > 0) && (
               <header className="resume-document-header">
                 {draft.fullName.trim() && <h1>{draft.fullName.trim()}</h1>}
@@ -512,10 +527,21 @@ function ResumeBuilder({ user, onBack }) {
                 ))}</ul>
               </ResumeSection>
             )}
-            {!hasContactDetails && !draft.summary.trim() && educationEntries.length === 0 && !draft.skills.some((skill) => skill.trim()) && experiences.length === 0 && projects.length === 0 && certifications.length === 0 && (
-              <p className="resume-preview-empty">Your resume preview will appear here.</p>
-            )}
           </article>
+          {!hasResumeContent && (
+            <div className="resume-preview-empty" role="status">
+              <AppIcon name="file" size={30} />
+              <h3>Start your live resume preview</h3>
+              <p>Add your contact details or a resume section to see your content take shape. Your saved Student Profile will not be changed.</p>
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => document.getElementById('fullName')?.focus()}
+              >
+                Start with your name
+              </button>
+            </div>
+          )}
         </aside>
       </div>
     </section>

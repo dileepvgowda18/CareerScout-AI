@@ -50,8 +50,12 @@ export class PageLoadErrorBoundary extends Component {
 
 export default function PageContent({ pageKey, children }) {
   return React.createElement(
-    PageLoadErrorBoundary,
-    { key: pageKey },
-    React.createElement(Suspense, { fallback: React.createElement(PageLoadingFallback) }, children),
+    'div',
+    { key: pageKey, className: 'page-transition' },
+    React.createElement(
+      PageLoadErrorBoundary,
+      { key: pageKey },
+      React.createElement(Suspense, { fallback: React.createElement(PageLoadingFallback) }, children),
+    ),
   );
 }

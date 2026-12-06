@@ -15,6 +15,7 @@ import {
 } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 import {
   DEFAULT_LEARNING_RESOURCES_TIMEOUT_MS,
   getApiBaseUrl,
@@ -748,14 +749,14 @@ function SkillGapLearning({ user, onRequestSignIn, focusSkill = '', focusCareerP
   }
 
   return (
-    <section className="skill-gap-page" aria-labelledby="skill-gap-title">
-      <header className="skill-gap-intro">
+    <section className="skill-gap-page feature-page feature-page--cyan" aria-labelledby="skill-gap-title">
+      <FeaturePageIntro icon="chartBars" tone="cyan" className="skill-gap-intro">
         <p className="eyebrow"><span className="eyebrow-dot" /> {focusedSkillMode ? 'Explore a selected skill' : 'Build toward your next role'}</p>
         <h1 id="skill-gap-title">{focusedSkillMode ? <>Learning resources for <span>{focusedSkill}</span></> : <>Skill gap <span>& learning resources.</span></>}</h1>
         <p>{focusedSkillMode
           ? 'Find learning videos for the skill selected in your job-match analysis.'
           : 'Choose a saved career path to see its skill sequence, track your progress, and find real YouTube lessons.'}</p>
-      </header>
+      </FeaturePageIntro>
 
       {!canUseProfile(user) ? (
         <div className="skill-gap-state" role="alert">

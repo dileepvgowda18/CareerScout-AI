@@ -1,0 +1,773 @@
+.feature-page {
+  --feature-accent: #7c3aed;
+  --feature-accent-strong: #6d28d9;
+  --feature-accent-soft: #f3edff;
+  --feature-accent-border: #ded2f6;
+  --feature-glow: rgb(124 58 237 / 12%);
+  --feature-icon-start: #f2eaff;
+  --feature-icon-end: #e0e7ff;
+  --feature-hero-bg: radial-gradient(ellipse at 90% 15%, var(--feature-glow), transparent 42%), linear-gradient(125deg, #fff 0%, #fbfaff 60%, #f8f7ff 100%);
+  --feature-panel-bg: linear-gradient(145deg, #fff 0%, #fcfbff 100%);
+  --feature-card-bg: #fff;
+  --feature-border: #e7e2ef;
+  --feature-shadow: 0 12px 30px rgb(34 23 72 / 7%), 0 2px 6px rgb(34 23 72 / 3%);
+  color: var(--text-primary);
+}
+
+.feature-page--cyan {
+  --feature-accent: #0891b2;
+  --feature-accent-strong: #0e7490;
+  --feature-accent-soft: #ecfeff;
+  --feature-accent-border: #a5f3fc;
+  --feature-glow: rgb(6 182 212 / 13%);
+  --feature-icon-start: #cffafe;
+  --feature-icon-end: #dbeafe;
+}
+
+.feature-page--teal {
+  --feature-accent: #0f9f8f;
+  --feature-accent-strong: #0f766e;
+  --feature-accent-soft: #e9fbf7;
+  --feature-accent-border: #a8e7dc;
+  --feature-glow: rgb(20 184 166 / 14%);
+  --feature-icon-start: #ccfbf1;
+  --feature-icon-end: #d1fae5;
+}
+
+.feature-page--blue {
+  --feature-accent: #2563eb;
+  --feature-accent-strong: #1d4ed8;
+  --feature-accent-soft: #eff6ff;
+  --feature-accent-border: #bfdbfe;
+  --feature-glow: rgb(59 130 246 / 13%);
+  --feature-icon-start: #dbeafe;
+  --feature-icon-end: #e0e7ff;
+}
+
+.feature-page--indigo {
+  --feature-accent: #6366f1;
+  --feature-accent-strong: #4f46e5;
+  --feature-accent-soft: #eef2ff;
+  --feature-accent-border: #c7d2fe;
+  --feature-glow: rgb(99 102 241 / 14%);
+  --feature-icon-start: #e0e7ff;
+  --feature-icon-end: #ede9fe;
+}
+
+.feature-page--pink {
+  --feature-accent: #c0268c;
+  --feature-accent-strong: #a21caf;
+  --feature-accent-soft: #fdf2f8;
+  --feature-accent-border: #f5c2df;
+  --feature-glow: rgb(217 70 160 / 13%);
+  --feature-icon-start: #fce7f3;
+  --feature-icon-end: #ede9fe;
+}
+
+.feature-page--amber {
+  --feature-accent: #d97706;
+  --feature-accent-strong: #b45309;
+  --feature-accent-soft: #fffbeb;
+  --feature-accent-border: #f5d28e;
+  --feature-glow: rgb(245 158 11 / 13%);
+  --feature-icon-start: #fef3c7;
+  --feature-icon-end: #ffedd5;
+}
+
+:root[data-theme="dark"] .feature-page {
+  --feature-accent: #c4b5fd;
+  --feature-accent-strong: #a78bfa;
+  --feature-accent-soft: rgb(139 92 246 / 15%);
+  --feature-accent-border: rgb(167 139 250 / 25%);
+  --feature-glow: rgb(124 58 237 / 19%);
+  --feature-icon-start: #4c1d95;
+  --feature-icon-end: #312e81;
+  --feature-hero-bg: radial-gradient(ellipse at 90% 15%, var(--feature-glow), transparent 44%), linear-gradient(125deg, #15172b 0%, #111426 60%, #101322 100%);
+  --feature-panel-bg: linear-gradient(145deg, #171a2d 0%, #121526 100%);
+  --feature-card-bg: #121526;
+  --feature-border: rgb(167 139 250 / 20%);
+  --feature-shadow: 0 16px 38px rgb(0 0 0 / 24%), 0 2px 8px rgb(0 0 0 / 18%);
+}
+
+:root[data-theme="dark"] .feature-page--cyan {
+  --feature-accent: #67e8f9;
+  --feature-accent-strong: #22d3ee;
+  --feature-accent-soft: rgb(6 182 212 / 14%);
+  --feature-accent-border: rgb(34 211 238 / 26%);
+  --feature-glow: rgb(6 182 212 / 17%);
+  --feature-icon-start: #164e63;
+  --feature-icon-end: #1e3a8a;
+}
+
+:root[data-theme="dark"] .feature-page--teal {
+  --feature-accent: #5eead4;
+  --feature-accent-strong: #2dd4bf;
+  --feature-accent-soft: rgb(20 184 166 / 14%);
+  --feature-accent-border: rgb(45 212 191 / 25%);
+  --feature-glow: rgb(20 184 166 / 16%);
+  --feature-icon-start: #115e59;
+  --feature-icon-end: #134e4a;
+}
+
+:root[data-theme="dark"] .feature-page--blue {
+  --feature-accent: #93c5fd;
+  --feature-accent-strong: #60a5fa;
+  --feature-accent-soft: rgb(59 130 246 / 15%);
+  --feature-accent-border: rgb(96 165 250 / 25%);
+  --feature-glow: rgb(59 130 246 / 17%);
+  --feature-icon-start: #1e3a8a;
+  --feature-icon-end: #312e81;
+}
+
+:root[data-theme="dark"] .feature-page--indigo {
+  --feature-accent: #a5b4fc;
+  --feature-accent-strong: #818cf8;
+  --feature-accent-soft: rgb(99 102 241 / 15%);
+  --feature-accent-border: rgb(129 140 248 / 25%);
+  --feature-glow: rgb(99 102 241 / 17%);
+  --feature-icon-start: #3730a3;
+  --feature-icon-end: #4c1d95;
+}
+
+:root[data-theme="dark"] .feature-page--pink {
+  --feature-accent: #f9a8d4;
+  --feature-accent-strong: #f472b6;
+  --feature-accent-soft: rgb(217 70 160 / 14%);
+  --feature-accent-border: rgb(244 114 182 / 24%);
+  --feature-glow: rgb(217 70 160 / 16%);
+  --feature-icon-start: #831843;
+  --feature-icon-end: #581c87;
+}
+
+:root[data-theme="dark"] .feature-page--amber {
+  --feature-accent: #fcd34d;
+  --feature-accent-strong: #fbbf24;
+  --feature-accent-soft: rgb(245 158 11 / 14%);
+  --feature-accent-border: rgb(251 191 36 / 24%);
+  --feature-glow: rgb(245 158 11 / 15%);
+  --feature-icon-start: #78350f;
+  --feature-icon-end: #7c2d12;
+}
+
+.feature-page-intro {
+  position: relative;
+  isolation: isolate;
+  min-width: 0;
+  margin: 0 0 24px;
+  padding: 23px 25px;
+  display: grid;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 18px;
+  overflow: hidden;
+  border: 1px solid var(--feature-accent-border);
+  border-radius: 20px;
+  background: var(--feature-hero-bg);
+  box-shadow: var(--feature-shadow);
+  text-align: left;
+  animation: feature-hero-enter 520ms cubic-bezier(.2, .75, .25, 1) both;
+}
+
+.feature-page-intro::before {
+  position: absolute;
+  z-index: -1;
+  inset: -65%;
+  content: "";
+  pointer-events: none;
+  background: radial-gradient(ellipse at 72% 38%, var(--feature-glow), transparent 42%);
+  animation: feature-ambient-enter 780ms ease-out both;
+}
+
+.feature-page-intro__icon {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: 1px solid var(--feature-accent-border);
+  border-radius: 17px;
+  background: linear-gradient(140deg, var(--feature-icon-start), var(--feature-icon-end));
+  color: var(--feature-accent-strong);
+  box-shadow: 0 8px 20px var(--feature-glow), inset 0 1px 0 rgb(255 255 255 / 28%);
+  transition: transform 220ms ease, box-shadow 220ms ease;
+}
+
+.feature-page-intro:hover .feature-page-intro__icon {
+  transform: translateY(-2px) rotate(-3deg);
+  box-shadow: 0 11px 24px var(--feature-glow), inset 0 1px 0 rgb(255 255 255 / 32%);
+}
+
+.feature-page-intro__content {
+  min-width: 0;
+}
+
+.feature-page-intro__content .eyebrow {
+  margin: 0 0 9px;
+  color: var(--feature-accent-strong);
+}
+
+.feature-page-intro__content h1 {
+  margin: 0 0 8px;
+  color: var(--text-primary);
+  font: 800 clamp(27px, 3.2vw, 37px)/1.13 'Manrope', sans-serif;
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
+
+.feature-page-intro__content h1 > span {
+  background: linear-gradient(110deg, var(--feature-accent-strong), var(--feature-accent));
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.feature-page-intro__content p:not(.eyebrow) {
+  max-width: 72ch;
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.feature-page-intro__aside {
+  min-width: 0;
+  max-width: 300px;
+  justify-self: end;
+}
+
+.feature-page-intro__aside .button {
+  white-space: nowrap;
+}
+
+.feature-page-intro__aside:empty {
+  display: none;
+}
+
+.feature-page .profile-section,
+.feature-page .profile-form,
+.feature-page .profile-load-state,
+.feature-page .recommendation-state,
+.feature-page .learning-language-step,
+.feature-page .skill-gap-state,
+.feature-page .career-explorer,
+.feature-page .career-explorer-role,
+.feature-page .career-explorer-detail,
+.feature-page .learning-roadmap-preview,
+.feature-page .skill-resource,
+.feature-page .youtube-video-link,
+.feature-page .job-discovery-search,
+.feature-page .job-discovery-results,
+.feature-page .job-discovery-external,
+.feature-page .job-discovery-company-profile,
+.feature-page .job-discovery-state,
+.feature-page .job-tracker-summary article,
+.feature-page .job-tracker-form,
+.feature-page .job-tracker-list-section,
+.feature-page .job-tracker-card,
+.feature-page .job-tracker-empty,
+.feature-page .job-match-form,
+.feature-page .job-match-results,
+.feature-page .job-match-state,
+.feature-page .resume-editor,
+.feature-page .resume-editor-section,
+.feature-page .resume-profile-notice,
+.feature-page .learning-hub-overview,
+.feature-page .learning-hub-pathway,
+.feature-page .learning-hub-curriculum,
+.feature-page .learning-hub-topic,
+.feature-page .question-bank-filters,
+.feature-page .question-bank-results,
+.feature-page .question-bank-detail,
+.feature-page .question-bank-empty,
+.feature-page .settings-section {
+  border-color: var(--feature-border);
+  border-radius: 17px;
+  background: var(--feature-panel-bg);
+  box-shadow: var(--feature-shadow);
+}
+
+.feature-page .profile-section,
+.feature-page .profile-form,
+.feature-page .learning-language-step,
+.feature-page .career-explorer,
+.feature-page .career-explorer-detail,
+.feature-page .learning-roadmap-preview,
+.feature-page .job-tracker-form,
+.feature-page .job-tracker-list-section,
+.feature-page .job-discovery-search,
+.feature-page .job-discovery-results,
+.feature-page .job-match-form,
+.feature-page .resume-editor,
+.feature-page .resume-editor-section,
+.feature-page .learning-hub-overview,
+.feature-page .learning-hub-pathway,
+.feature-page .learning-hub-curriculum,
+.feature-page .question-bank-filters,
+.feature-page .question-bank-results,
+.feature-page .question-bank-detail,
+.feature-page .settings-section {
+  padding: 22px;
+}
+
+.feature-page .profile-section-number {
+  border-color: var(--feature-accent-border);
+  background: var(--feature-accent-soft);
+  color: var(--feature-accent-strong);
+}
+
+.feature-page .learning-language-option {
+  border-color: var(--feature-border);
+  background: var(--feature-card-bg);
+  color: var(--text-primary);
+}
+
+.feature-page .learning-language-option:hover {
+  border-color: var(--feature-accent-border);
+  box-shadow: 0 8px 20px var(--feature-glow);
+}
+
+.feature-page .learning-load-more {
+  border-color: var(--feature-accent-border);
+  background: var(--feature-accent-soft);
+  color: var(--feature-accent-strong);
+}
+
+.feature-page .learning-load-more:not(:disabled):hover {
+  border-color: var(--feature-accent);
+  background: var(--feature-accent-soft);
+  box-shadow: 0 7px 18px var(--feature-glow);
+}
+
+.feature-page .job-discovery-source-note {
+  border-left-color: var(--feature-accent-strong);
+  background: var(--feature-accent-soft);
+  color: var(--text-secondary);
+}
+
+.feature-page .job-discovery-category-picker input,
+.feature-page .job-discovery-group-toggle input,
+.feature-page .job-discovery-roadmap input[type="checkbox"],
+.feature-page .learning-language-option input {
+  accent-color: var(--feature-accent-strong);
+}
+
+.feature-page .job-tracker-summary strong,
+.feature-page .job-tracker-empty > span,
+.feature-page .job-discovery-company-details a,
+.feature-page .job-discovery-source-note a,
+.feature-page .job-discovery-attribution a,
+.feature-page .job-discovery-recommendations li a {
+  color: var(--feature-accent-strong);
+}
+
+.feature-page .job-tracker-status--interview,
+.feature-page .job-tracker-status--offer {
+  border-color: var(--feature-accent-border);
+  background: var(--feature-accent-soft);
+  color: var(--feature-accent-strong);
+}
+
+.feature-page :is(.job-discovery-search, .job-tracker-form, .job-tracker-controls, .job-match-form, .resume-editor, .learning-hub-overview, .question-bank-filters, .settings-form) .form-field input,
+.feature-page :is(.job-discovery-search, .job-tracker-form, .job-tracker-controls, .job-match-form, .resume-editor, .learning-hub-overview, .question-bank-filters, .settings-form) .form-field select,
+.feature-page :is(.job-discovery-search, .job-tracker-form, .job-tracker-controls, .job-match-form, .resume-editor, .learning-hub-overview, .question-bank-filters, .settings-form) .form-field textarea {
+  border-color: var(--feature-border);
+  background-color: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.feature-page .learning-language-option--selected,
+.feature-page .job-discovery-mode.is-active {
+  border-color: var(--feature-accent-border);
+  background: var(--feature-accent-soft);
+  color: var(--feature-accent-strong);
+}
+
+.feature-page :is(.career-recommendation, .skill-resource, .youtube-video-link, .job-discovery-card, .job-tracker-card, .learning-hub-topic-card) {
+  transition: transform 220ms ease, border-color 220ms ease, box-shadow 220ms ease, background-color 220ms ease;
+}
+
+.feature-page .career-explorer-role:hover,
+.feature-page .learning-hub-path-card:hover,
+.feature-page .question-bank-result:hover {
+  border-color: var(--feature-accent-border);
+  box-shadow: 0 12px 25px var(--feature-glow);
+}
+
+.feature-page :is(.career-recommendation, .skill-resource, .youtube-video-link, .job-discovery-card, .job-tracker-card, .learning-hub-topic-card):hover {
+  border-color: var(--feature-accent-border);
+  box-shadow: 0 17px 36px var(--feature-glow), var(--feature-shadow);
+  transform: translateY(-3px);
+}
+
+.feature-page :is(.profile-showcase-panel, .profile-showcase-links li > a, .profile-project-cards > article, .profile-credential-item, .career-explorer-role, .learning-roadmap-preview, .job-tracker-summary > article, .resume-entry, .resume-preview, .learning-hub-path-card, .learning-hub-module, .learning-hub-topic, .question-bank-result, .question-bank-detail-section, .question-bank-hint, .question-bank-framework, .settings-theme-option) {
+  transition: transform 200ms ease, border-color 200ms ease, box-shadow 200ms ease, background-color 200ms ease;
+}
+
+.feature-page :is(.profile-showcase-panel, .profile-project-cards > article, .profile-credential-item, .career-explorer-role, .learning-roadmap-preview, .job-tracker-summary > article, .resume-entry, .learning-hub-path-card, .learning-hub-module, .learning-hub-topic, .question-bank-result, .question-bank-detail-section, .question-bank-hint, .question-bank-framework, .settings-theme-option):hover {
+  border-color: var(--feature-accent-border);
+  box-shadow: 0 9px 22px var(--feature-glow);
+  transform: translateY(-2px);
+}
+
+.feature-page .profile-showcase-links li > a:hover {
+  border-color: var(--feature-accent-border);
+  box-shadow: 0 7px 18px var(--feature-glow);
+  transform: translateX(2px);
+}
+
+.feature-page .resume-preview:hover {
+  box-shadow: 0 18px 38px var(--feature-glow), var(--feature-shadow);
+}
+
+.feature-page .job-discovery-search-guidance {
+  margin: 16px 0 0;
+  padding: 12px 15px;
+  border: 1px solid var(--feature-border);
+  border-left: 3px solid var(--feature-accent-strong);
+  border-radius: var(--radius-sm);
+  background: var(--feature-panel-bg);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.65;
+}
+
+.feature-page .job-discovery-search-guidance > strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--feature-accent-strong);
+  font-size: 11px;
+}
+
+.feature-page .job-discovery-search-guidance p { margin: 0; }
+
+.feature-page .resume-preview-empty {
+  min-height: 360px;
+  margin: 0;
+  padding: 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  border: 1px dashed var(--feature-border);
+  border-radius: var(--radius-md);
+  background: var(--feature-panel-bg);
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.feature-page .resume-preview-empty .app-icon { color: var(--feature-accent-strong); }
+.feature-page .resume-preview-empty h3 { margin: 0; color: var(--text-primary); font: 700 16px 'Manrope', sans-serif; }
+.feature-page .resume-preview-empty p { max-width: 360px; margin: 0; font-size: 12px; line-height: 1.65; }
+.feature-page .resume-preview-empty .button { cursor: pointer; }
+
+.feature-page :is(button, a, summary, [role="tab"]) {
+  transition: color 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 180ms ease, transform 180ms ease;
+}
+
+.feature-page :is(button, a, [role="tab"]):not(:disabled):active {
+  transform: scale(.985);
+}
+
+.feature-page :is(.form-field, .question-bank-filter-field):focus-within {
+  color: var(--feature-accent-strong);
+}
+
+.feature-page :is(input, select, textarea):focus-visible {
+  border-color: var(--feature-accent-strong);
+  box-shadow: 0 0 0 3px var(--feature-glow);
+}
+
+.feature-page details > summary {
+  cursor: pointer;
+}
+
+.feature-page details[open] > summary {
+  color: var(--feature-accent-strong);
+}
+
+.feature-page details[open] > :not(summary) {
+  animation: feature-accordion-enter 220ms ease both;
+}
+
+.feature-page [role="tab"] {
+  position: relative;
+}
+
+.feature-page [role="tab"]::after {
+  position: absolute;
+  right: 10px;
+  bottom: 3px;
+  left: 10px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--feature-accent-strong), var(--feature-accent));
+  content: "";
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 200ms ease;
+}
+
+.feature-page [role="tab"][aria-selected="true"]::after {
+  transform: scaleX(1);
+}
+
+.feature-page :is(.job-discovery-badge, .job-tracker-status, .question-bank-result-labels span, .question-bank-detail-labels span, .learning-hub-topic-badge, .learning-hub-module-count) {
+  transition: filter 180ms ease, transform 180ms ease;
+}
+
+.feature-page :is(.job-discovery-badge, .job-tracker-status, .question-bank-result-labels span, .question-bank-detail-labels span, .learning-hub-topic-badge, .learning-hub-module-count):hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.feature-page progress {
+  accent-color: var(--feature-accent-strong);
+}
+
+.feature-page progress::-webkit-progress-value,
+.feature-page progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--feature-accent-strong), var(--feature-accent));
+  transition: width 550ms cubic-bezier(.2, .75, .25, 1);
+}
+
+.feature-page :is(input, select, textarea, button, a):focus-visible {
+  outline-color: var(--feature-accent-strong);
+}
+
+.feature-page [data-scroll-reveal="pending"] {
+  transform: translateY(14px);
+  opacity: 0;
+  animation: none !important;
+}
+
+.feature-page [data-scroll-reveal="visible"] {
+  animation: feature-reveal-enter 480ms cubic-bezier(.2, .75, .25, 1) backwards;
+}
+
+.recommendations-page.feature-page .career-explorer-role[data-scroll-reveal="visible"] {
+  animation-delay: var(--career-explorer-delay, 0ms);
+}
+
+.recommendations-page.feature-page .career-explorer-roadmap > ol > li[data-scroll-reveal="visible"] {
+  animation-delay: var(--career-plan-delay, 0ms);
+}
+
+.feature-page [data-scroll-reveal="visible"]:nth-child(2) { animation-delay: 45ms; }
+.feature-page [data-scroll-reveal="visible"]:nth-child(3) { animation-delay: 90ms; }
+.feature-page [data-scroll-reveal="visible"]:nth-child(4) { animation-delay: 135ms; }
+.feature-page [data-scroll-reveal="visible"]:nth-child(5) { animation-delay: 180ms; }
+.feature-page [data-scroll-reveal="visible"]:nth-child(6) { animation-delay: 225ms; }
+.feature-page [data-scroll-reveal="visible"]:nth-child(7) { animation-delay: 270ms; }
+.feature-page [data-scroll-reveal="visible"]:nth-child(8) { animation-delay: 315ms; }
+.feature-page [data-scroll-reveal="ready"] {
+  animation: none !important;
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes feature-hero-enter {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes feature-reveal-enter {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes feature-ambient-enter {
+  from { opacity: .65; transform: scale(.99); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes feature-accordion-enter {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@media (max-width: 780px) {
+  .feature-page-intro {
+    grid-template-columns: 48px minmax(0, 1fr);
+    gap: 14px;
+    padding: 20px;
+  }
+
+  .feature-page-intro__icon {
+    width: 48px;
+    height: 48px;
+    border-radius: 15px;
+  }
+
+  .feature-page-intro__aside {
+    grid-column: 2;
+    justify-self: stretch;
+    max-width: none;
+  }
+}
+
+@media (max-width: 520px) {
+  .feature-page-intro {
+    margin-bottom: 19px;
+    padding: 17px;
+    grid-template-columns: 42px minmax(0, 1fr);
+    gap: 12px;
+    border-radius: 16px;
+  }
+
+  .feature-page-intro__icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+  }
+
+  .feature-page-intro__icon .app-icon {
+    width: 21px;
+    height: 21px;
+  }
+
+  .feature-page-intro__content h1 {
+    font-size: clamp(24px, 8vw, 31px);
+  }
+
+  .feature-page-intro__content > p:not(.eyebrow) {
+    font-size: 12px;
+  }
+
+  .feature-page .profile-section,
+  .feature-page .profile-form,
+  .feature-page .learning-language-step,
+  .feature-page .career-explorer,
+  .feature-page .career-explorer-detail,
+  .feature-page .learning-roadmap-preview,
+  .feature-page .job-tracker-form,
+  .feature-page .job-tracker-list-section,
+  .feature-page .job-discovery-search,
+  .feature-page .job-discovery-results,
+  .feature-page .job-match-form,
+  .feature-page .resume-editor,
+  .feature-page .resume-editor-section,
+  .feature-page .learning-hub-overview,
+  .feature-page .learning-hub-pathway,
+  .feature-page .learning-hub-curriculum,
+  .feature-page .question-bank-filters,
+  .feature-page .question-bank-results,
+  .feature-page .question-bank-detail,
+  .feature-page .settings-section {
+    padding: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .feature-page,
+  .feature-page-intro,
+  .feature-page-intro::before,
+  .feature-page-intro__icon,
+  .feature-page :is(.career-recommendation, .skill-resource, .youtube-video-link, .job-discovery-card, .job-tracker-card, .learning-hub-topic-card),
+  .feature-page :is(.profile-showcase-panel, .profile-showcase-links li > a, .profile-project-cards > article, .profile-credential-item, .career-explorer-role, .learning-roadmap-preview, .job-tracker-summary > article, .resume-entry, .resume-preview, .learning-hub-path-card, .learning-hub-module, .learning-hub-topic, .question-bank-result, .question-bank-detail-section, .question-bank-hint, .question-bank-framework, .settings-theme-option),
+  .feature-page :is(button, a, summary, [role="tab"]),
+  .feature-page details[open] > :not(summary),
+  .feature-page [role="tab"]::after,
+  .feature-page [data-scroll-reveal] {
+    animation: none !important;
+    transition: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
+}
+
+:root[data-theme="dark"] .feature-page {
+  --feature-accent: #a78bfa;
+  --feature-accent-strong: #c4b5fd;
+  --feature-accent-soft: rgb(124 58 237 / 16%);
+  --feature-accent-border: rgb(167 139 250 / 28%);
+  --feature-glow: rgb(124 58 237 / 18%);
+  --feature-icon-start: #4c1d95;
+  --feature-icon-end: #312e81;
+  --feature-hero-bg: radial-gradient(ellipse at 92% 10%, rgb(91 33 182 / 36%), transparent 44%), radial-gradient(ellipse at 3% 100%, rgb(37 99 235 / 13%), transparent 40%), linear-gradient(125deg, #11101b, #171126 54%, #0c0d19);
+  --feature-panel-bg: linear-gradient(145deg, rgb(22 18 37 / 96%), rgb(12 11 20 / 98%));
+  --feature-card-bg: linear-gradient(145deg, rgb(25 20 42 / 98%), rgb(14 13 23 / 98%));
+  --feature-border: rgb(167 139 250 / 20%);
+  --feature-shadow: 0 15px 34px rgb(0 0 0 / 24%), 0 0 22px rgb(91 33 182 / 9%);
+  background-image: radial-gradient(ellipse at 22% 0%, rgb(91 33 182 / 12%), transparent 39%), radial-gradient(ellipse at 92% 18%, rgb(37 99 235 / 9%), transparent 34%);
+  background-size: 160% 160%;
+  animation: careerscout-ambient-shift 36s ease-in-out infinite alternate;
+}
+
+:root[data-theme="dark"] .feature-page-intro {
+  border-color: rgb(167 139 250 / 30%);
+  box-shadow: var(--feature-shadow), inset 0 1px 0 rgb(255 255 255 / 4%);
+}
+
+:root[data-theme="dark"] .feature-page :is(.profile-section, .profile-form, .profile-load-state, .profile-completion, .profile-showcase, .profile-showcase-panel, .profile-history, .history-preview, .recommendation-state, .recommendation-controls, .career-recommendation, .career-explorer, .career-explorer-role, .career-explorer-detail, .learning-language-step, .learning-roadmap-preview, .skill-gap-state, .skill-gap-career, .skill-gap-resources, .skill-gap-demonstrated-resources, .skill-resource, .youtube-video-link, .job-discovery-search, .job-discovery-results, .job-discovery-external, .job-discovery-company-profile, .job-discovery-state, .job-discovery-card, .job-tracker-summary, .job-tracker-form, .job-tracker-list-section, .job-tracker-card, .job-tracker-empty, .job-match-form, .job-match-results, .job-match-state, .resume-editor, .resume-editor-section, .resume-profile-notice, .resume-preview, .resume-preview-empty, .settings-section, .settings-theme-option) {
+  border-color: var(--feature-border);
+  border-radius: 16px;
+  background: var(--feature-panel-bg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%), var(--feature-shadow);
+}
+
+:root[data-theme="dark"] .feature-page :is(.profile-section, .profile-history, .settings-section, .resume-editor-section) {
+  margin: 12px 0;
+  padding: 20px;
+  border: 1px solid var(--feature-border);
+}
+
+:root[data-theme="dark"] .feature-page :is(.profile-project-cards > article, .profile-credential-item, .profile-history-item, .career-detail-disclosure, .career-roadmap, .career-next-steps, .career-skill-grid > div, .job-match-skill-groups > section, .resume-entry, .skill-gap-sequence > *, .skill-language-result) {
+  border-color: var(--feature-border);
+  border-radius: 12px;
+  background: var(--feature-card-bg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 3%);
+  transition: transform 220ms var(--motion-ease), border-color 220ms ease, box-shadow 220ms ease;
+}
+
+:root[data-theme="dark"] .feature-page :is(.profile-project-cards > article, .profile-credential-item, .career-roadmap, .career-next-steps, .career-skill-grid > div, .job-match-skill-groups > section, .resume-entry, .skill-language-result):hover {
+  border-color: rgb(196 181 253 / 48%);
+  box-shadow: 0 12px 28px rgb(76 29 149 / 20%), inset 0 1px 0 rgb(255 255 255 / 4%);
+  transform: translateY(-2px);
+}
+
+:root[data-theme="dark"] .feature-page :is(input, select, textarea) {
+  border-color: rgb(167 139 250 / 23%);
+  background-color: rgb(10 9 17 / 88%);
+  color: var(--text-primary);
+}
+
+:root[data-theme="dark"] .feature-page :is(input, select, textarea):focus-visible {
+  border-color: #a78bfa;
+  box-shadow: 0 0 0 3px rgb(139 92 246 / 24%);
+}
+
+:root[data-theme="dark"] .feature-page .button-primary {
+  border: 1px solid rgb(196 181 253 / 32%);
+  background: var(--gradient-primary);
+  box-shadow: 0 7px 20px rgb(91 33 182 / 24%);
+}
+
+:root[data-theme="dark"] .feature-page :is(.recommendation-tags li, .job-discovery-badge, .job-tracker-status, .profile-section-number) {
+  border-color: rgb(167 139 250 / 24%);
+  background: linear-gradient(100deg, rgb(109 40 217 / 18%), rgb(79 70 229 / 15%));
+  color: #d7c8ff;
+}
+
+:root[data-theme="dark"] .feature-page .resume-print-document {
+  border-color: #ded8ea;
+  background: #fff;
+  color: #22202a;
+}
+
+:root[data-theme="dark"] .feature-page .resume-print-document :is(h1, h2, h3, h4, p, li, span, dt, dd) { color: inherit; }
+
+@media (max-width: 520px) {
+  :root[data-theme="dark"] .feature-page :is(.profile-section, .profile-history, .settings-section, .resume-editor-section) { padding: 15px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="dark"] .feature-page { animation: none !important; }
+  :root[data-theme="dark"] .feature-page :is(.profile-project-cards > article, .profile-credential-item, .career-roadmap, .career-next-steps, .career-skill-grid > div, .job-match-skill-groups > section, .resume-entry, .skill-language-result) {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+@keyframes careerscout-ambient-shift {
+  from { background-position: 0% 45%, 100% 30%; }
+  to { background-position: 100% 55%, 0% 70%; }
+}

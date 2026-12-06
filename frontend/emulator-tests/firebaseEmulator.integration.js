@@ -13,6 +13,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  serverTimestamp,
   setDoc,
   Timestamp,
   updateDoc,
@@ -346,6 +347,43 @@ test('skill progress persists and another user cannot read it', async () => {
 
   const otherProgress = doc(firestoreFor(otherUser), 'users', owner.uid, 'skillProgress', 'synthetic-python');
   await assertFails(getDoc(otherProgress));
+});
+
+test('career roadmap progress is owner-only and validates bounded server-timestamped data', async () => {
+  const progress = doc(
+    firestoreFor(owner),
+    'users',
+    owner.uid,
+    'careerRoadmapProgress',
+    'software-engineer-backend',
+  );
+  await assertSucceeds(setDoc(progress, {
+    completedTaskIds: ['beginner:study:1:python'],
+    updatedAt: serverTimestamp(),
+  }));
+  const saved = await assertSucceeds(getDoc(progress));
+  assert.deepEqual(saved.data().completedTaskIds, ['beginner:study:1:python']);
+  assert.ok(saved.data().updatedAt instanceof Timestamp);
+
+  await assertFails(getDoc(doc(
+    firestoreFor(otherUser),
+    'users',
+    owner.uid,
+    'careerRoadmapProgress',
+    'software-engineer-backend',
+  )));
+  await assertFails(setDoc(
+    doc(firestoreFor(owner), 'users', owner.uid, 'careerRoadmapProgress', 'unexpected-field'),
+    { completedTaskIds: [], updatedAt: serverTimestamp(), unexpected: true },
+  ));
+  await assertFails(setDoc(
+    doc(firestoreFor(owner), 'users', owner.uid, 'careerRoadmapProgress', 'too-many-tasks'),
+    { completedTaskIds: Array(101).fill('task-id'), updatedAt: serverTimestamp() },
+  ));
+  await assertFails(setDoc(
+    doc(firestoreFor(owner), 'users', owner.uid, 'careerRoadmapProgress', 'client-timestamp'),
+    { completedTaskIds: [], updatedAt: Timestamp.fromMillis(1) },
+  ));
 });
 
 test('Storage permits owner avatar operations and denies other users and invalid files', async () => {

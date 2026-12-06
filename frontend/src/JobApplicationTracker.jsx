@@ -10,6 +10,7 @@ import {
 } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
+import FeaturePageIntro from './FeaturePageIntro.jsx';
 import {
   APPLICATION_STATUSES,
   EMPLOYMENT_TYPES,
@@ -70,6 +71,54 @@ function formatDate(value) {
 
 function formFromApplication(application) {
   return Object.fromEntries(Object.keys(emptyForm).map((key) => [key, application[key] || '']));
+}
+
+function useAnimatedCount(value) {
+  const reducedMotion = typeof window !== 'undefined'
+    && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const [count, setCount] = useState(() => (reducedMotion ? value : 0));
+  const currentCount = useRef(count);
+
+  useEffect(() => {
+    const target = Number.isFinite(value) ? value : 0;
+    const motionPreference = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const start = currentCount.current;
+
+    if (motionPreference.matches || start === target) {
+      currentCount.current = target;
+      setCount(target);
+      return undefined;
+    }
+
+    let frame;
+    let startedAt;
+    const finish = () => {
+      window.cancelAnimationFrame(frame);
+      currentCount.current = target;
+      setCount(target);
+    };
+    const animate = (timestamp) => {
+      if (startedAt === undefined) startedAt = timestamp;
+      const progress = Math.min((timestamp - startedAt) / 520, 1);
+      const eased = 1 - ((1 - progress) ** 3);
+      const next = Math.round(start + ((target - start) * eased));
+      currentCount.current = next;
+      setCount(next);
+      if (progress < 1) frame = window.requestAnimationFrame(animate);
+    };
+    const handleMotionChange = (event) => {
+      if (event.matches) finish();
+    };
+
+    motionPreference.addEventListener?.('change', handleMotionChange);
+    frame = window.requestAnimationFrame(animate);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      motionPreference.removeEventListener?.('change', handleMotionChange);
+    };
+  }, [value]);
+
+  return count;
 }
 
 export function JobApplicationTracker({ user, onBack, initialApplication = null }) {
@@ -166,6 +215,10 @@ export function JobApplicationTracker({ user, onBack, initialApplication = null 
   }, [currentUid, verifiedUser, loadAttempt, initialApplication]);
 
   const summary = useMemo(() => getApplicationSummary(applications), [applications]);
+  const animatedTotal = useAnimatedCount(summary.total);
+  const animatedSubmitted = useAnimatedCount(summary.submitted);
+  const animatedInterviews = useAnimatedCount(summary.interviews);
+  const animatedOffers = useAnimatedCount(summary.offers);
   const visibleApplications = useMemo(() => sortApplications(
     filterApplications(applications, searchText, statusFilter),
     sortBy,
@@ -309,24 +362,30 @@ export function JobApplicationTracker({ user, onBack, initialApplication = null 
   }
 
   return (
-    <section className="job-tracker-page" aria-labelledby="job-tracker-title">
-      <header className="job-tracker-header">
+    <section className="job-tracker-page feature-page feature-page--amber" aria-labelledby="job-tracker-title">
+      <FeaturePageIntro
+        icon="checklist"
+        tone="amber"
+        className="job-tracker-header"
+        aside={(
+          <div className="job-tracker-header-actions">
+            {onBack && <button className="button button-secondary" type="button" onClick={onBack}>Back to Student Dashboard</button>}
+            {!formOpen && <button className="button button-primary" type="button" onClick={openNewForm}>Add application <span aria-hidden="true">+</span></button>}
+          </div>
+        )}
+      >
         <div className="job-tracker-intro">
           <p className="eyebrow"><span className="eyebrow-dot" /> Your next opportunity</p>
           <h1 id="job-tracker-title">Job Application Tracker</h1>
           <p>Keep your job search organized, track application progress, and stay on top of follow-ups.</p>
         </div>
-        <div className="job-tracker-header-actions">
-          {onBack && <button className="button button-secondary" type="button" onClick={onBack}>Back to Student Dashboard</button>}
-          {!formOpen && <button className="button button-primary" type="button" onClick={openNewForm}>Add application <span aria-hidden="true">+</span></button>}
-        </div>
-      </header>
+      </FeaturePageIntro>
 
       <section className="job-tracker-summary" aria-label="Application summary">
-        <article><span>Total tracked jobs</span><strong>{summary.total}</strong></article>
-        <article><span>Applications submitted</span><strong>{summary.submitted}</strong><small>Applied or later status</small></article>
-        <article><span>Interviews in progress</span><strong>{summary.interviews}</strong></article>
-        <article><span>Offers received</span><strong>{summary.offers}</strong></article>
+        <article><span>Total tracked jobs</span><strong aria-label={String(summary.total)}>{animatedTotal}</strong></article>
+        <article><span>Applications submitted</span><strong aria-label={String(summary.submitted)}>{animatedSubmitted}</strong><small>Applied or later status</small></article>
+        <article><span>Interviews in progress</span><strong aria-label={String(summary.interviews)}>{animatedInterviews}</strong></article>
+        <article><span>Offers received</span><strong aria-label={String(summary.offers)}>{animatedOffers}</strong></article>
       </section>
 
       {formOpen && (

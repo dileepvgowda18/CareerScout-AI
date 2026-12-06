@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   collection,
   doc,
@@ -10,6 +10,14 @@ import {
 } from 'firebase/firestore';
 import { auth } from './firebase.js';
 import { firestore } from './firebaseData.js';
+import { calculateProfileCompletion } from './dashboardUtils.js';
+import { sortApplications } from './jobApplicationUtils.js';
+import AppIcon from './AppIcon.jsx';
+import WorkspaceHero from './WorkspaceHero.jsx';
+import WorkspaceProgressRing from './WorkspaceProgressRing.jsx';
+import WorkspaceFeatureCard from './WorkspaceFeatureCard.jsx';
+import usePageReveal from './usePageReveal.js';
+import './WorkspaceDashboard.css';
 
 function canUseProfile(user) {
   return Boolean(user?.uid && (
@@ -42,7 +50,8 @@ function formatDate(date) {
   return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).format(date);
 }
 
-function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenSettings, onOpenRecommendations, onOpenJobTracker, onOpenJobDiscovery, onOpenJobMatch, onContinueLearning }) {
+function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenSettings, onOpenRecommendations, onOpenJobTracker, onOpenJobDiscovery, onOpenJobMatch }) {
+  const motionRootRef = usePageReveal('.dashboard-page');
   const [dashboardData, setDashboardData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -63,7 +72,7 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
 
       setLoading(true);
       try {
-        const [profileSnapshot, recommendationsSnapshot, progressSnapshot, historySnapshot] = await Promise.all([
+        const [profileSnapshot, recommendationsSnapshot, progressSnapshot, historySnapshot, applicationsSnapshot] = await Promise.all([
           getDoc(doc(firestore, 'users', uid, 'profile', 'profile')),
           getDocs(query(
             collection(firestore, 'users', uid, 'careerRecommendations'),
@@ -73,6 +82,11 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
           getDocs(query(
             collection(firestore, 'users', uid, 'profileHistory'),
             orderBy('savedAt', 'desc'),
+            limit(5),
+          )),
+          getDocs(query(
+            collection(firestore, 'users', uid, 'jobApplications'),
+            orderBy('dateSaved', 'desc'),
             limit(5),
           )),
         ]);
@@ -123,6 +137,9 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
             careerPath: entry.careerPath,
           }))
           .filter((activity) => activity.date);
+        const recentApplications = sortApplications(
+          applicationsSnapshot.docs.map((snapshot) => ({ id: snapshot.id, ...snapshot.data() })),
+        ).slice(0, 5);
 
         setDashboardData({
           profile,
@@ -131,6 +148,7 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
           primaryCareer,
           roadmapSkills,
           completedSkills,
+          recentApplications,
           activities: [...profileHistory, ...skillHistory]
             .sort((first, second) => second.date - first.date)
             .slice(0, 5),
@@ -146,11 +164,6 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
     return () => { cancelled = true; };
   }, [user?.uid, loadAttempt]);
 
-  const completionPercent = useMemo(() => {
-    if (!dashboardData?.roadmapSkills.length) return 0;
-    return Math.round((dashboardData.completedSkills.length / dashboardData.roadmapSkills.length) * 100);
-  }, [dashboardData]);
-
   if (loading) {
     return <section className="dashboard-page dashboard-state" role="status"><span className="recommendation-spinner" aria-hidden="true" /><p>Loading your dashboard...</p></section>;
   }
@@ -164,164 +177,68 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
     );
   }
 
-  const { profile, recommendations, latestSavedCareers, primaryCareer, roadmapSkills, completedSkills, activities } = dashboardData;
+  const { profile, recommendations, latestSavedCareers, primaryCareer, activities } = dashboardData;
   const studentName = typeof username === 'string' ? username.trim() : '';
-  const profileEssentials = [
-    typeof profile?.fullName === 'string' && Boolean(profile.fullName.trim()),
-    typeof profile?.email === 'string' && Boolean(profile.email.trim()),
-    typeof profile?.degree === 'string' && Boolean(profile.degree.trim()),
-    typeof profile?.branch === 'string' && Boolean(profile.branch.trim()),
-    typeof profile?.college === 'string' && Boolean(profile.college.trim()),
-    typeof profile?.graduationYear === 'string' && Boolean(profile.graduationYear.trim()),
-    Array.isArray(profile?.interests) && profile.interests.length > 0,
-    Boolean(profile?.experienceLevel),
-  ];
-  const profilePercent = Math.round((profileEssentials.filter(Boolean).length / profileEssentials.length) * 100);
-  const completedKeys = new Set(completedSkills.map((item) => item.skill.trim().toLocaleLowerCase()));
-  const nextSkills = roadmapSkills.filter((item) => !completedKeys.has(item.skill.trim().toLocaleLowerCase())).slice(0, 3);
+  const profileCompletion = calculateProfileCompletion(profile);
+  const featuredCareer = primaryCareer || latestSavedCareers[0] || null;
+  const visibleActivities = activities.filter((activity) => activity.kind === 'profile');
 
   return (
-    <section className="dashboard-page" aria-labelledby="dashboard-title">
-      <header className="dashboard-welcome">
-        <div className="dashboard-welcome-copy">
-          <p className="eyebrow"><span className="eyebrow-dot" /> Your career workspace</p>
-          <h1 id="dashboard-title">{studentName ? `Welcome back, ${studentName}` : 'Welcome to your dashboard'}</h1>
-          <p>Your career journey, organized in one place.</p>
+    <section ref={motionRootRef} className="dashboard-page workspace-dashboard career-dashboard" aria-labelledby="dashboard-title">
+      <WorkspaceHero
+        kind="career"
+        label="Career & Job"
+        title={studentName ? `Welcome back, ${studentName}.` : 'Build your career,'}
+        highlight={studentName ? 'keep moving forward' : 'reach your goals'}
+        description="Your profile, career pathways, job search, and application activity in one place."
+        art="rocket"
+        headingId="dashboard-title"
+      >
+        <div className="workspace-overview-strip">
+          <article className="workspace-profile-progress">
+            <WorkspaceProgressRing value={profileCompletion?.percent ?? null} label="Profile completion" emptyLabel="not started" />
+            <div className="workspace-profile-progress-copy">
+              <strong>Profile completion</strong>
+              <small>{profileCompletion ? `${profileCompletion.completedFields} of ${profileCompletion.totalFields} sections complete` : 'Add details to get started'}</small>
+              <button className="workspace-pill-action" type="button" onClick={onOpenProfile}>
+                <AppIcon name="user" size={13} /> {profile ? 'Update profile' : 'Create profile'}
+              </button>
+            </div>
+          </article>
+
+          <article className="workspace-journey-card" aria-label="Career development overview">
+            <strong>Your career journey</strong>
+            <ol>
+              <li className={profileCompletion?.percent === 100 ? 'is-complete' : ''}><span>1</span><small>Profile</small></li>
+              <li className={featuredCareer ? 'is-complete' : ''}><span>2</span><small>Choose a path</small></li>
+              <li className={dashboardData.recentApplications.length ? 'is-complete' : ''}><span>3</span><small>Explore roles</small></li>
+            </ol>
+          </article>
+
+          <article className="workspace-recommended-card">
+            <span className="workspace-recommended-kicker"><AppIcon name="sparkles" size={13} /> Recommended pathway</span>
+            <strong>{featuredCareer?.careerPath || 'Discover career paths'}</strong>
+            <small>{featuredCareer?.pathwayName || (featuredCareer ? 'From your saved career recommendations' : 'Start with career recommendations')}</small>
+            <button className="workspace-pill-action" type="button" onClick={onOpenRecommendations}>
+              {primaryCareer ? 'View recommendations' : 'Explore careers'} <AppIcon name="arrow" size={13} />
+            </button>
+          </article>
         </div>
-      </header>
-
-      {primaryCareer ? (
-        <aside className="dashboard-current-pathway">
-          <div>
-            <span>Current pathway</span>
-            <strong>{primaryCareer.careerPath}{primaryCareer.pathwayName ? ` — ${primaryCareer.pathwayName}` : ''}</strong>
-            <small>{primaryCareer.careerDomain || 'Saved career plan'}</small>
-          </div>
-          <button className="button button-secondary" type="button" onClick={() => onContinueLearning(nextSkills[0]?.skill || '', primaryCareer.careerPath)}>Open roadmap <span aria-hidden="true">↗</span></button>
-        </aside>
-      ) : (
-        <aside className="dashboard-current-pathway dashboard-current-pathway--empty">
-          <div>
-            <span>No current pathway</span>
-            <strong>Explore careers that connect to your profile.</strong>
-            <small>Your saved recommendations and learning roadmap will appear here.</small>
-          </div>
-          <button className="button button-primary" type="button" onClick={onOpenRecommendations}>Explore careers <span aria-hidden="true">↗</span></button>
-        </aside>
-      )}
-
-      <section className="dashboard-quick-actions" aria-label="Quick actions">
-        <button className="button button-secondary" type="button" onClick={onOpenJobDiscovery}>Discover Jobs <span aria-hidden="true">↗</span></button>
-        <button className="button button-secondary" type="button" onClick={onOpenJobMatch}>Analyze Job Match <span aria-hidden="true">↗</span></button>
-        <button className="button button-primary" type="button" onClick={onOpenResume}>Build Resume <span aria-hidden="true">↗</span></button>
-        <button className="button button-secondary" type="button" onClick={() => onContinueLearning(nextSkills[0]?.skill || '', primaryCareer?.careerPath || '')}>Continue Learning <span aria-hidden="true">↗</span></button>
-      </section>
-
-      <div className="dashboard-summary" aria-label="Career and learning summary">
-        <article className="dashboard-metric">
-          <span>Profile completion</span>
-          <strong>{profilePercent}%</strong>
-          <progress value={profilePercent} max="100" aria-label={`Profile ${profilePercent}% complete`} />
-        </article>
-        <article className="dashboard-metric"><span>Career paths</span><strong>{recommendations.length}</strong><small>Saved distinct paths</small></article>
-        <article className="dashboard-metric"><span>Skills completed</span><strong>{completedSkills.length}<small> / {roadmapSkills.length}</small></strong><small>{primaryCareer?.pathwayName || primaryCareer?.careerPath || 'Saved learning roadmap'}</small></article>
-        <article className="dashboard-metric"><span>Learning progress</span><strong>{completionPercent}%</strong><progress value={completionPercent} max="100" aria-label={`Learning ${completionPercent}% complete`} /></article>
-      </div>
-
-      <div className="dashboard-feature-groups">
-        <section className="dashboard-section" aria-labelledby="dashboard-growth-title">
-          <div className="dashboard-section-heading">
-            <div>
-              <p className="eyebrow">Career Growth</p>
-              <h2 id="dashboard-growth-title">Build your direction</h2>
-            </div>
-          </div>
-          <div className="dashboard-mini-grid">
-            <button type="button" className="dashboard-mini-card" onClick={onOpenRecommendations}>
-              <span className="mini-card-kicker">Career recommendations</span>
-              <strong>Explore careers</strong>
-              <small>See personalized paths connected to your profile.</small>
-            </button>
-            <button type="button" className="dashboard-mini-card" onClick={onOpenProfile}>
-              <span className="mini-card-kicker">Student profile</span>
-              <strong>Update profile</strong>
-              <small>Keep your goals, interests, and evidence current.</small>
-            </button>
-            <button type="button" className="dashboard-mini-card" onClick={() => onContinueLearning(nextSkills[0]?.skill || '', primaryCareer?.careerPath || '')}>
-              <span className="mini-card-kicker">Skill development</span>
-              <strong>Continue learning</strong>
-              <small>Focus on the next skill that moves your plan forward.</small>
-            </button>
-          </div>
-        </section>
-
-        <section className="dashboard-section" aria-labelledby="dashboard-search-title">
-          <div className="dashboard-section-heading">
-            <div>
-              <p className="eyebrow">Job Search</p>
-              <h2 id="dashboard-search-title">Act on opportunities</h2>
-            </div>
-          </div>
-          <div className="dashboard-mini-grid">
-            <button type="button" className="dashboard-mini-card" onClick={onOpenJobDiscovery}>
-              <span className="mini-card-kicker">Job discovery</span>
-              <strong>Find roles</strong>
-              <small>Explore relevant work that matches your direction.</small>
-            </button>
-            <button type="button" className="dashboard-mini-card" onClick={onOpenJobMatch}>
-              <span className="mini-card-kicker">AI job match</span>
-              <strong>Analyze fit</strong>
-              <small>Compare roles against your background and skills.</small>
-            </button>
-            <button type="button" className="dashboard-mini-card" onClick={onOpenJobTracker}>
-              <span className="mini-card-kicker">Tracker</span>
-              <strong>Track applications</strong>
-              <small>Stay organized across interviews, follow-ups, and status changes.</small>
-            </button>
-          </div>
-        </section>
-
-        <section className="dashboard-section" aria-labelledby="dashboard-prep-title">
-          <div className="dashboard-section-heading">
-            <div>
-              <p className="eyebrow">Career Preparation</p>
-              <h2 id="dashboard-prep-title">Sharpen your materials</h2>
-            </div>
-          </div>
-          <div className="dashboard-mini-grid">
-            <button type="button" className="dashboard-mini-card" onClick={onOpenResume}>
-              <span className="mini-card-kicker">Resume</span>
-              <strong>Build resume</strong>
-              <small>Keep tailored versions ready for the roles you want.</small>
-            </button>
-            <button type="button" className="dashboard-mini-card" onClick={() => onContinueLearning(nextSkills[0]?.skill || '', primaryCareer?.careerPath || '')}>
-              <span className="mini-card-kicker">Learning</span>
-              <strong>Keep learning</strong>
-              <small>Turn insight into visible progress with focused practice.</small>
-            </button>
-          </div>
-        </section>
-      </div>
+        <div className="workspace-feature-heading">
+          <div><span className="workspace-heading-marker" /><h3>Career tools</h3></div>
+          <button className="workspace-view-all" type="button" onClick={onOpenProfile}>Start with your profile <AppIcon name="arrow" size={13} /></button>
+        </div>
+        <div className="workspace-feature-grid workspace-feature-grid--career">
+          <WorkspaceFeatureCard icon="user" title="Student Profile" description="Keep your goals, skills, and experience current." tone="violet" actionLabel="View profile" onClick={onOpenProfile} />
+          <WorkspaceFeatureCard icon="target" title="Career Recommendations" description="Explore pathways connected to your saved profile." tone="pink" actionLabel="Explore careers" onClick={onOpenRecommendations} />
+          <WorkspaceFeatureCard icon="search" title="Job Discovery" description="Browse available roles and opportunities." tone="cyan" actionLabel="Discover jobs" onClick={onOpenJobDiscovery} />
+          <WorkspaceFeatureCard icon="chart" title="AI Job Match Analyzer" description="Compare a role with your skills and background." tone="blue" actionLabel="Analyze a role" onClick={onOpenJobMatch} />
+          <WorkspaceFeatureCard icon="checklist" title="Job Application Tracker" description="Manage applications and follow-ups." tone="green" actionLabel="Open tracker" onClick={onOpenJobTracker} />
+          <WorkspaceFeatureCard icon="file" title="Resume Builder" description="Prepare and refine your resume draft." tone="amber" actionLabel="Build resume" onClick={onOpenResume} />
+        </div>
+      </WorkspaceHero>
 
       <div className="dashboard-columns">
-        <section className="dashboard-section dashboard-learning" aria-labelledby="dashboard-learning-title">
-          <div className="dashboard-section-heading"><div><p className="eyebrow">Keep your momentum</p><h2 id="dashboard-learning-title">Continue learning</h2></div>{primaryCareer && <button className="text-action" type="button" onClick={() => onContinueLearning('', primaryCareer.careerPath)}>View roadmap <span aria-hidden="true">↗</span></button>}</div>
-          {!primaryCareer ? (
-            <p className="dashboard-empty">Choose a career pathway from Explore Careers to build your learning roadmap.</p>
-          ) : !roadmapSkills.length ? (
-            <p className="dashboard-empty">Your saved roadmap has no skills to learn yet.</p>
-          ) : nextSkills.length ? (
-            <ol className="dashboard-skill-list">
-              {nextSkills.map((item) => (
-                <li key={item.skill}>
-                  <div><strong>{item.skill}</strong><span>{item.priority ? `${item.priority} priority` : 'Priority unavailable'}</span></div>
-                  <button className="button button-primary" type="button" onClick={() => onContinueLearning(item.skill, primaryCareer.careerPath)}>Continue Learning <span aria-hidden="true">↗</span></button>
-                </li>
-              ))}
-            </ol>
-          ) : <p className="dashboard-empty">You have completed every unique skill in this roadmap.</p>}
-        </section>
-
         <section className="dashboard-section dashboard-recommendations" aria-labelledby="dashboard-recommendations-title">
           <div className="dashboard-section-heading"><div><p className="eyebrow">Saved for you</p><h2 id="dashboard-recommendations-title">Career recommendations</h2></div><button className="text-action" type="button" onClick={onOpenRecommendations}>View all <span aria-hidden="true">↗</span></button></div>
           {latestSavedCareers.length ? (
@@ -341,9 +258,9 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
 
       <section className="dashboard-section dashboard-activity" aria-labelledby="dashboard-activity-title">
         <div className="dashboard-section-heading"><div><p className="eyebrow">A record of real progress</p><h2 id="dashboard-activity-title">Recent activity</h2></div></div>
-        {activities.length ? (
+        {visibleActivities.length ? (
           <ol className="dashboard-activity-list">
-            {activities.map((activity, index) => (
+            {visibleActivities.map((activity, index) => (
               <li key={`${activity.kind}-${activity.date.toISOString()}-${index}`}>
                 <span className="dashboard-activity-mark" aria-hidden="true">{activity.kind === 'skill' ? '✓' : '↻'}</span>
                 <div><strong>{activity.kind === 'skill' ? `Completed ${activity.skill}` : 'Profile updated'}</strong>{activity.kind === 'skill' && <span>{activity.careerPath}</span>}</div>
@@ -351,8 +268,59 @@ function StudentDashboard({ user, username, onOpenProfile, onOpenResume, onOpenS
               </li>
             ))}
           </ol>
-        ) : <p className="dashboard-empty">No profile updates or skill completions have been saved yet.</p>}
+        ) : <p className="dashboard-empty">No profile updates have been saved yet.</p>}
       </section>
+
+      <section className="dashboard-section dashboard-activity" aria-labelledby="dashboard-applications-title">
+        <div className="dashboard-section-heading">
+          <div><p className="eyebrow">Saved application records</p><h2 id="dashboard-applications-title">Recent job applications</h2></div>
+          <button className="text-action" type="button" onClick={onOpenJobTracker}>Open tracker <span aria-hidden="true">↗</span></button>
+        </div>
+        {dashboardData.recentApplications.length ? (
+          <ol className="dashboard-activity-list">
+            {dashboardData.recentApplications.map((application) => (
+              <li key={application.id}>
+                <span className="dashboard-activity-mark" aria-hidden="true">↗</span>
+                <div><strong>{application.jobTitle}</strong><span>{application.companyName}</span></div>
+                <span className="dashboard-application-status">{application.status}</span>
+              </li>
+            ))}
+          </ol>
+        ) : <p className="dashboard-empty">No job applications have been saved in your tracker yet.</p>}
+      </section>
+
+      <div className="dashboard-columns">
+        <section className="dashboard-section" aria-labelledby="dashboard-resume-status-title">
+          <div className="dashboard-section-heading">
+            <div><p className="eyebrow">Career materials</p><h2 id="dashboard-resume-status-title">Resume status</h2></div>
+          </div>
+          <p className="dashboard-empty">Resume Builder is available. Its current edits are an in-page draft and are not saved as a persistent resume.</p>
+          <button className="text-action" type="button" onClick={onOpenResume}>Open Resume Builder <span aria-hidden="true">↗</span></button>
+        </section>
+
+        <section className="dashboard-section" aria-labelledby="dashboard-next-actions-title">
+          <div className="dashboard-section-heading">
+            <div><p className="eyebrow">Based on your saved information</p><h2 id="dashboard-next-actions-title">Recommended next career actions</h2></div>
+          </div>
+          <div className="dashboard-mini-grid">
+            <button type="button" className="dashboard-mini-card" onClick={onOpenProfile}>
+              <span className="mini-card-kicker">Student Profile</span>
+              <strong>{profileCompletion?.percent === 100 ? 'Review your profile' : 'Complete your profile'}</strong>
+              <small>{profileCompletion ? `${profileCompletion.completedFields} of ${profileCompletion.totalFields} profile sections are filled.` : 'Add your profile details to personalize career recommendations.'}</small>
+            </button>
+            <button type="button" className="dashboard-mini-card" onClick={recommendations.length ? onOpenJobDiscovery : onOpenRecommendations}>
+              <span className="mini-card-kicker">{recommendations.length ? 'Job Discovery' : 'Career Recommendations'}</span>
+              <strong>{recommendations.length ? 'Explore opportunities' : 'Find career pathways'}</strong>
+              <small>{recommendations.length ? 'Browse current roles and compare them with your direction.' : 'Generate career recommendations from your saved profile.'}</small>
+            </button>
+            <button type="button" className="dashboard-mini-card" onClick={onOpenJobMatch}>
+              <span className="mini-card-kicker">AI Job Match Analyzer</span>
+              <strong>Analyze a job match</strong>
+              <small>Compare role requirements with your saved skills and experience.</small>
+            </button>
+          </div>
+        </section>
+      </div>
     </section>
   );
 }
